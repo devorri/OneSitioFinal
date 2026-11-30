@@ -1,22 +1,93 @@
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import Lenis from 'lenis'
+import 'lenis/dist/lenis.css'
 import { useAuth } from '../auth/context'
+import { LiveClock } from '../components/ui'
 
 const NAV = [
-  { to: '/#services', label: 'Services' },
-  { to: '/#tracker', label: 'Track a request' },
-  { to: '/transparency', label: 'Transparency' },
-  { to: '/#projects', label: 'Projects' },
-  { to: '/#faq', label: 'FAQ' },
+  { id: 'home', label: 'Home' },
+  { id: 'tracker', label: 'Track' },
+  { id: 'services', label: 'Services' },
+  { id: 'transparency', label: 'Transparency' },
+  { id: 'cadena', label: 'CADENA' },
+  { id: 'projects', label: 'Projects' },
+  { id: 'how', label: 'How it works' },
+  { id: 'faq', label: 'FAQ' },
 ]
+
+/** Buttery mouse-wheel / trackpad scrolling for the public site (touch scrolling stays native). */
+function useSmoothScroll() {
+  const lenis = useRef<Lenis | null>(null)
+  useEffect(() => {
+    const l = new Lenis({ autoRaf: true, lerp: 0.09, wheelMultiplier: 1, anchors: false })
+    lenis.current = l
+    return () => {
+      l.destroy()
+      lenis.current = null
+    }
+  }, [])
+  return lenis
+}
+
+/** Smooth-scrolls to #section on every nav click (React Router doesn't do this on its own). */
+function useHashScroll(lenis: RefObject<Lenis | null>) {
+  const location = useLocation()
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const l = lenis.current
+      if (!location.hash) {
+        if (l) l.scrollTo(0, { immediate: true })
+        else window.scrollTo({ top: 0 })
+        return
+      }
+      const el = document.getElementById(location.hash.slice(1))
+      if (!el) return
+      if (l) {
+        // .screen has scroll-margin-top = header height, so Lenis already stops right under the header
+        l.scrollTo(el, { duration: 1.1, easing: (t) => 1 - Math.pow(1 - t, 4) })
+      } else {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [location.pathname, location.hash, location.key, lenis])
+}
+
+/** Highlights the nav link of the section currently on screen (home page only). */
+function useActiveSection(enabled: boolean) {
+  const [active, setActive] = useState<string>('home')
+  useEffect(() => {
+    if (!enabled) return
+    const els = NAV.map((n) => document.getElementById(n.id)).filter(Boolean) as HTMLElement[]
+    const obs = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)
+        if (visible[0]) setActive(visible[0].target.id)
+      },
+      { rootMargin: '-40% 0px -50% 0px', threshold: [0, 0.25, 0.5, 1] },
+    )
+    els.forEach((el) => obs.observe(el))
+    return () => obs.disconnect()
+  }, [enabled])
+  return active
+}
 
 export default function PublicLayout() {
   const { session, isStaff } = useAuth()
+  const location = useLocation()
+  const onHome = location.pathname === '/'
+  const [menuOpen, setMenuOpen] = useState(false)
+
+  const lenis = useSmoothScroll()
+  useHashScroll(lenis)
+  const active = useActiveSection(onHome)
 
   return (
     <div className="d-flex flex-column min-vh-100">
       <header className="site-header">
         <div className="container site-header-inner">
-          <Link to="/" className="brand">
+          <Link to="/#home" className="brand">
             <img src="/images/talampas-logo.png" alt="Barangay Talampas seal" />
             <span>
               <span className="brand-name d-block">OneSitio</span>
@@ -24,17 +95,17 @@ export default function PublicLayout() {
             </span>
           </Link>
 
-          <nav className="site-nav" aria-label="Main">
-            {NAV.map((n) =>
-              n.to.includes('#') ? (
-                <Link key={n.to} to={n.to}>{n.label}</Link>
-              ) : (
-                <NavLink key={n.to} to={n.to}>{n.label}</NavLink>
-              ),
-            )}
+          <nav className={`site-nav ${menuOpen ? 'open' : ''}`} aria-label="Main" onClick={() => setMenuOpen(false)}>
+            {NAV.map((n) => (
+              <Link key={n.id} to={`/#${n.id}`} className={onHome && active === n.id ? 'active' : ''}>
+                {n.label}
+              </Link>
+            ))}
+            <NavLink to="/transparency" className="d-xl-none">Full ledger</NavLink>
           </nav>
 
           <div className="d-flex align-items-center gap-2">
+            <LiveClock className="d-none d-xxl-inline-flex" />
             {session ? (
               <Link to={isStaff ? '/staff' : '/app'} className="btn btn-ink btn-sm">
                 Open workspace <i className="bi bi-arrow-right"></i>
@@ -45,6 +116,15 @@ export default function PublicLayout() {
                 <Link to="/register" className="btn btn-ink btn-sm">Register</Link>
               </>
             )}
+            <button
+              type="button"
+              className="icon-btn nav-toggle"
+              aria-label="Menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <i className={`bi ${menuOpen ? 'bi-x-lg' : 'bi-list'}`}></i>
+            </button>
           </div>
         </div>
       </header>
@@ -53,11 +133,11 @@ export default function PublicLayout() {
         <Outlet />
       </main>
 
-      <footer className="site-footer">
+      <footer className={`site-footer ${onHome ? 'mt-0' : ''}`}>
         <div className="container">
           <div className="row g-4">
             <div className="col-lg-4">
-              <Link to="/" className="brand mb-3">
+              <Link to="/#home" className="brand mb-3">
                 <img src="/images/talampas-logo.png" alt="" />
                 <span className="brand-name">OneSitio</span>
               </Link>

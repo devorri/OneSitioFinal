@@ -10,6 +10,8 @@ import { extOf, uploadResidentFile } from '../lib/storage'
 import IdScanner from '../components/IdScanner'
 import SelfieCapture from '../components/SelfieCapture'
 import SocialButtons from '../components/SocialButtons'
+import ConsentGate from '../components/ConsentGate'
+import { CONSENT_VERSION } from '../lib/consent'
 
 const STEPS = ['Valid ID', 'Personal details', 'Selfie', 'Account']
 
@@ -58,6 +60,9 @@ export default function Register() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [done, setDone] = useState<Done>(null)
+  // Data Privacy Notice + Terms must be read and accepted before anything else on this page
+  const [consentAt, setConsentAt] = useState<string | null>(null)
+  const [reviewConsent, setReviewConsent] = useState(false)
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setForm((f) => ({ ...f, [k]: v }))
@@ -121,7 +126,8 @@ export default function Register() {
     if (s === 3) {
       if (form.password.length < 8) e.password = 'At least 8 characters'
       if (form.password !== form.confirm) e.confirm = 'Passwords don’t match'
-      if (!form.consent) e.consent = 'Please agree to continue'
+      if (!form.consent) e.consent = 'Please confirm that your information is true'
+      if (!consentAt) e.consent = 'Please accept the Data Privacy Notice and Terms and Conditions'
     }
     setErrors(e)
     return Object.keys(e).length === 0
@@ -153,6 +159,9 @@ export default function Register() {
             id_type: form.id_type,
             id_number: form.id_number.trim(),
             ocr_text: ocrText,
+            privacy_consent_at: consentAt,
+            terms_accepted_at: consentAt,
+            consent_version: CONSENT_VERSION,
           },
         },
       })
@@ -225,6 +234,9 @@ export default function Register() {
 
   return (
     <div className="container py-5" style={{ maxWidth: 860 }}>
+      {!consentAt && <ConsentGate onAccept={() => setConsentAt(new Date().toISOString())} />}
+      {reviewConsent && <ConsentGate review onClose={() => setReviewConsent(false)} />}
+
       <div className="mb-4">
         <span className="eyebrow">Resident registration</span>
         <h1 className="mt-1 mb-1" style={{ fontSize: '1.9rem' }}>Gumawa ng OneSitio account</h1>
@@ -400,10 +412,19 @@ export default function Register() {
               <div className="form-check">
                 <input className="form-check-input" type="checkbox" id="consent" checked={form.consent} onChange={(e) => set('consent', e.target.checked)} />
                 <label className="form-check-label small text-muted" htmlFor="consent">
-                  Pinatutunayan kong totoo ang lahat ng impormasyon at pumapayag ako na gamitin ito ng Barangay Talampas alinsunod sa Data Privacy Act of 2012 (RA 10173).
+                  Pinatutunayan kong totoo at tama ang lahat ng impormasyong ibinigay ko.
                 </label>
               </div>
               {err('consent')}
+              {consentAt && (
+                <div className="consent-done">
+                  <i className="bi bi-shield-check"></i>
+                  <span>
+                    You accepted the Data Privacy Notice (RA 10173) and Terms and Conditions.{' '}
+                    <button type="button" className="link-btn" onClick={() => setReviewConsent(true)}>Read them again</button>
+                  </span>
+                </div>
+              )}
             </div>
             {submitError && <div className="col-12"><div className="alert alert-danger mb-0">{submitError}</div></div>}
           </div>

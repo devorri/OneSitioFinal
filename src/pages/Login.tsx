@@ -178,7 +178,7 @@ export default function Login() {
 
   const from = (location.state as { from?: string } | null)?.from
 
-  if (loading && !submitting) return <PageLoader />
+  if (loading && !submitting) return <PageLoader fullscreen />
   if (session && !submitting) return <Navigate to={from ?? (isStaff ? '/staff' : '/app')} replace />
 
   const changeLang = (l: Lang) => {

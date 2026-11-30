@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/context'
+import { LiveClock } from '../components/ui'
 import { supabase } from '../supabaseClient'
 import { fullName } from '../lib/format'
 import Avatar from '../components/Avatar'
@@ -111,8 +112,9 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
             <span className="brand-name">OneSitio</span>
           </Link>
           <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay staff' : 'Barangay Talampas'}</span>
-          <div className="d-flex align-items-center gap-2">
-            <span className="small text-muted d-none d-md-inline">{profile?.email}</span>
+          <div className="d-flex align-items-center gap-3">
+            <LiveClock className="d-none d-sm-inline-flex" />
+            <span className="small text-muted d-none d-xl-inline">{profile?.email}</span>
             <button type="button" className="btn btn-line btn-sm d-lg-none" onClick={logout}>Sign out</button>
           </div>
         </header>

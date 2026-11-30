@@ -37,5 +37,5 @@ export default function AuthCallback() {
     )
   }
 
-  return <PageLoader label="Signing you in…" />
+  return <PageLoader fullscreen label="Signing you in…" />
 }

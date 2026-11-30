@@ -5,7 +5,7 @@ import { usePageTitle } from '../usePageTitle'
 import { useAuth } from '../auth/context'
 import { fmtDate, fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound, projectStatusMeta } from '../lib/format'
 import type { DocumentType, FundSummary, LedgerBlock, Project, TrackResult } from '../lib/types'
-import { PaymentPill, PhSun, Pill, RequestStatusPill } from '../components/ui'
+import { LiveClock, PaymentPill, PhSun, Pill, RequestStatusPill, SkeletonCards, SkeletonRows, SkeletonStats } from '../components/ui'
 import RequestStepper from '../components/RequestStepper'
 
 const FAQS = [
@@ -27,6 +27,13 @@ const FAQS = [
   },
 ]
 
+const STEPS = [
+  ['bi-person-plus', 'Mag-register', 'Ilagay ang detalye mo, i-upload ang valid ID, at kumuha ng selfie.'],
+  ['bi-patch-check', 'Ma-verify', 'Susuriin ng Kalihim ang ID mo. Makakatanggap ka ng update sa workspace.'],
+  ['bi-wallet2', 'Mag-request at magbayad', 'Pumili ng dokumento at magbayad online kapag naaprubahan.'],
+  ['bi-building', 'Kunin sa Barangay Hall', 'Kapag “Ready for pickup” na, dalhin ang reference code at kunin ang dokumento.'],
+]
+
 export default function Home() {
   usePageTitle('OneSitio • Barangay Talampas, Bustos, Bulacan')
   const { session } = useAuth()
@@ -35,6 +42,7 @@ export default function Home() {
   const [funds, setFunds] = useState<FundSummary[]>([])
   const [blocks, setBlocks] = useState<LedgerBlock[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [loaded, setLoaded] = useState(false)
 
   const [code, setCode] = useState('')
   const [tracking, setTracking] = useState(false)
@@ -54,6 +62,7 @@ export default function Home() {
       setFunds((f.data as FundSummary[]) ?? [])
       setBlocks((b.data as LedgerBlock[]) ?? [])
       setProjects((p.data as Project[]) ?? [])
+      setLoaded(true)
     })
     return () => {
       cancelled = true
@@ -73,14 +82,15 @@ export default function Home() {
 
   return (
     <>
-      {/* HERO */}
-      <section className="hero">
+      {/* 1 · HERO — Bohol photo */}
+      <section id="home" className="screen screen-photo hero" style={{ backgroundImage: 'url(/images/bg/bohol.webp)' }}>
         <div className="container">
           <div className="row align-items-center g-5">
             <div className="col-lg-6">
+              <img src="/images/clipart/philippines-text.webp" alt="Philippines" className="hero-wordmark" />
               <span className="hero-kicker"><PhSun className="ph-sun" /> Mabuhay, Talampas!</span>
               <h1>
-                Serbisyong barangay, <span className="accent-blue">nasa kamay</span> <span className="accent-red">mo</span>.
+                Serbisyong barangay, nasa kamay mo.
               </h1>
               <p className="hero-lead">
                 Mag-request ng clearance at certificates online, subaybayan ang status, at tingnan kung saan napupunta ang pondo ng barangay.
@@ -91,22 +101,25 @@ export default function Home() {
                 ) : (
                   <Link to="/register" className="btn btn-ink btn-lg">Register as resident</Link>
                 )}
-                <a href="#tracker" className="btn btn-line btn-lg">Track a request</a>
+                <Link to="/#tracker" className="btn btn-line btn-lg">Track a request</Link>
               </div>
+              <LiveClock variant="text" className="mt-4" />
             </div>
             <div className="col-lg-6">
               <div className="hero-figure">
                 <div className="sunburst"></div>
-                <img src="/images/login-hero.webp" alt="Mga Pilipino sa tradisyunal na kasuotan" />
+                <img src="/images/clipart/filipino-hero.webp" alt="Mga Pilipino na may watawat ng Pilipinas" />
               </div>
             </div>
           </div>
         </div>
+        <Link to="/#tracker" className="scroll-cue" aria-label="Next section"><i className="bi bi-chevron-down"></i></Link>
       </section>
 
-      {/* TRACKER */}
-      <section id="tracker" className="section" style={{ background: 'var(--soft)' }}>
-        <div className="container">
+      {/* 2 · TRACKER — solid blue + kalesa */}
+      <section id="tracker" className="screen screen-blue">
+        <img src="/images/clipart/kalesa.webp" alt="" className="clip clip-kalesa" aria-hidden="true" />
+        <div className="container position-relative">
           <div className="section-head">
             <span className="eyebrow">Track a request</span>
             <h2>Nasaan na ang request ko?</h2>
@@ -155,9 +168,10 @@ export default function Home() {
         </div>
       </section>
 
-      {/* SERVICES */}
-      <section id="services" className="section">
-        <div className="container">
+      {/* 3 · SERVICES — light + salakot */}
+      <section id="services" className="screen screen-light">
+        <img src="/images/clipart/salakot.webp" alt="" className="clip clip-salakot" aria-hidden="true" />
+        <div className="container position-relative">
           <div className="section-head">
             <span className="eyebrow">Documents</span>
             <h2>Mga dokumentong puwedeng i-request online</h2>
@@ -180,13 +194,14 @@ export default function Home() {
                 </div>
               </div>
             ))}
-            {docTypes.length === 0 && <div className="col-12 text-muted">Loading documents…</div>}
+            {!loaded && <SkeletonCards count={4} />}
+            {loaded && docTypes.length === 0 && <div className="col-12 text-muted">Wala pang dokumentong available.</div>}
           </div>
         </div>
       </section>
 
-      {/* TRANSPARENCY */}
-      <section className="section" style={{ background: 'var(--soft)' }}>
+      {/* 4 · TRANSPARENCY — volcano photo */}
+      <section id="transparency" className="screen screen-photo" style={{ backgroundImage: 'url(/images/bg/volcano.webp)' }}>
         <div className="container">
           <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 section-head" style={{ maxWidth: 'none' }}>
             <div style={{ maxWidth: 620 }}>
@@ -197,6 +212,7 @@ export default function Home() {
             <Link to="/transparency" className="btn btn-line">Open full ledger <i className="bi bi-arrow-right"></i></Link>
           </div>
 
+          {!loaded ? <SkeletonStats /> : (
           <div className="row g-3 mb-3">
             {(['general', 'development', 'digital_revenue'] as const).map((f) => {
               const s = funds.find((x) => x.fund === f)
@@ -215,6 +231,7 @@ export default function Home() {
               )
             })}
           </div>
+          )}
 
           <div className="panel">
             <div className="table-wrap">
@@ -237,7 +254,8 @@ export default function Home() {
                       <td className="hash">{b.hash.slice(0, 12)}…</td>
                     </tr>
                   ))}
-                  {blocks.length === 0 && (
+                  {!loaded && <SkeletonRows rows={5} cols={5} />}
+                  {loaded && blocks.length === 0 && (
                     <tr><td colSpan={5} className="text-muted">No ledger entries yet.</td></tr>
                   )}
                 </tbody>
@@ -247,8 +265,64 @@ export default function Home() {
         </div>
       </section>
 
-      {/* PROJECTS */}
-      <section id="projects" className="section">
+      {/* 4b · CADENA QUOTE — Sen. Bam Aquino */}
+      <section id="cadena" className="screen screen-quote">
+        <div className="container">
+          <div className="row align-items-center g-5">
+            <div className="col-lg-5">
+              <div className="quote-portrait">
+                <img src="/images/bam-aquino.webp" alt="Senator Bam Aquino" />
+              </div>
+              <div className="portrait-caption">
+                <strong>Sen. Paolo Benigno “Bam” Aquino IV</strong>
+                <span>Senator of the Republic of the Philippines</span>
+                <span>Principal Sponsor and Co-Author of the Free College Law in the Philippines</span>
+              </div>
+            </div>
+            <div className="col-lg-7">
+              <span className="eyebrow">Ang inspirasyon ng OneSitio</span>
+              <blockquote className="big-quote">
+                <i className="bi bi-quote quote-mark" aria-hidden="true"></i>
+                <p>Every Filipino pays taxes. And every Filipino deserves to know where those taxes go.</p>
+              </blockquote>
+              <div className="quote-by">
+                <strong>— Sen. Bam Aquino</strong>
+                <span>Principal author, CADENA Act (Senate Bill No. 1506)</span>
+              </div>
+
+              <div className="row g-3 mt-3">
+                <div className="col-sm-4">
+                  <div className="quote-fact">
+                    <i className="bi bi-link-45deg"></i>
+                    <span><b>CADENA</b> — Citizen Access and Disclosure of Expenditures for National Accountability</span>
+                  </div>
+                </div>
+                <div className="col-sm-4">
+                  <div className="quote-fact">
+                    <i className="bi bi-box"></i>
+                    <span>Kilala rin bilang <b>“Blockchain the Budget”</b> bill</span>
+                  </div>
+                </div>
+                <div className="col-sm-4">
+                  <div className="quote-fact">
+                    <i className="bi bi-check2-circle"></i>
+                    <span>Inaprubahan ng Senado noong <b>Disyembre 2025</b></span>
+                  </div>
+                </div>
+              </div>
+
+              <p className="quote-note">
+                Ginagamit ng OneSitio ang parehong ideya sa antas ng barangay: bawat piso ay nakatala sa isang
+                hash-linked ledger na puwedeng i-verify ng kahit sino.{' '}
+                <a href="https://context.ph/?p=68735" target="_blank" rel="noreferrer">Source ng quote <i className="bi bi-box-arrow-up-right"></i></a>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5 · PROJECTS — rice field photo */}
+      <section id="projects" className="screen screen-photo screen-photo-green" style={{ backgroundImage: 'url(/images/bg/ricefield.webp)' }}>
         <div className="container">
           <div className="section-head">
             <span className="eyebrow">Projects</span>
@@ -281,66 +355,75 @@ export default function Home() {
                 </div>
               </div>
             ))}
+            {!loaded && <SkeletonCards count={3} col="col-md-6 col-lg-4" image />}
+            {loaded && projects.length === 0 && <div className="col-12 screen-empty">Wala pang naka-post na proyekto.</div>}
           </div>
         </div>
       </section>
 
-      {/* HOW IT WORKS */}
-      <section className="section" style={{ background: 'var(--soft)' }}>
-        <div className="container">
-          <div className="section-head">
-            <span className="eyebrow">How it works</span>
-            <h2>Apat na hakbang lang</h2>
+      {/* 6 · HOW IT WORKS — blue + group clipart */}
+      <section id="how" className="screen screen-blue">
+        <div className="container position-relative">
+          <div className="row align-items-center g-5">
+            <div className="col-lg-8">
+              <div className="section-head">
+                <span className="eyebrow">How it works</span>
+                <h2>Apat na hakbang lang</h2>
+                <p>Mula registration hanggang pickup — lahat online maliban sa pagkuha ng dokumento.</p>
+              </div>
+              <div className="row g-3">
+                {STEPS.map(([icon, t, d], i) => (
+                  <div className="col-md-6" key={t}>
+                    <div className="panel h-100 step-card">
+                      <div className="d-flex align-items-center gap-2 mb-2">
+                        <span className="step-num mb-0">{i + 1}</span>
+                        <i className={`bi ${icon} step-icon`}></i>
+                      </div>
+                      <h3 style={{ fontSize: '1.02rem' }}>{t}</h3>
+                      <p className="text-muted small mb-0">{d}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="col-lg-4 d-none d-lg-block">
+              <img src="/images/clipart/filipinos-group.webp" alt="" className="clip-group" aria-hidden="true" />
+            </div>
           </div>
-          <div className="row g-3">
-            {[
-              ['Mag-register', 'Ilagay ang detalye mo, i-upload ang valid ID, at kumuha ng selfie.'],
-              ['Ma-verify', 'Susuriin ng Kalihim ang ID mo. Makakatanggap ka ng update sa workspace.'],
-              ['Mag-request at magbayad', 'Pumili ng dokumento at magbayad online kapag naaprubahan.'],
-              ['Kunin sa Barangay Hall', 'Kapag “Ready for pickup” na, dalhin ang reference code at kunin ang dokumento.'],
-            ].map(([t, d], i) => (
-              <div className="col-md-6 col-lg-3" key={t}>
-                <div className="panel h-100">
-                  <span className="step-num">{i + 1}</span>
-                  <h3 style={{ fontSize: '1.02rem' }}>{t}</h3>
-                  <p className="text-muted small mb-0">{d}</p>
-                </div>
+        </div>
+      </section>
+
+      {/* 7 · FAQ — church photo */}
+      <section id="faq" className="screen screen-photo" style={{ backgroundImage: 'url(/images/bg/church.webp)' }}>
+        <div className="container" style={{ maxWidth: 820 }}>
+          <div className="section-head">
+            <span className="eyebrow">FAQ</span>
+            <h2>Mga madalas itanong</h2>
+          </div>
+          <div className="panel faq-panel">
+            {FAQS.map((f, i) => (
+              <div className="faq-item" key={f.q}>
+                <button type="button" className="faq-q" onClick={() => setOpenFaq(openFaq === i ? null : i)} aria-expanded={openFaq === i}>
+                  {f.q}
+                  <i className={`bi ${openFaq === i ? 'bi-dash' : 'bi-plus'}`}></i>
+                </button>
+                {openFaq === i && <div className="faq-a">{f.a}</div>}
               </div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* FAQ */}
-      <section id="faq" className="section">
-        <div className="container" style={{ maxWidth: 820 }}>
-          <div className="section-head">
-            <span className="eyebrow">FAQ</span>
-            <h2>Mga madalas itanong</h2>
-          </div>
-          {FAQS.map((f, i) => (
-            <div className="faq-item" key={f.q}>
-              <button type="button" className="faq-q" onClick={() => setOpenFaq(openFaq === i ? null : i)} aria-expanded={openFaq === i}>
-                {f.q}
-                <i className={`bi ${openFaq === i ? 'bi-dash' : 'bi-plus'}`}></i>
-              </button>
-              {openFaq === i && <div className="faq-a">{f.a}</div>}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* CTA */}
+      {/* 8 · CTA — dancers photo */}
       {!session && (
-        <section className="section pt-0">
-          <div className="container">
-            <div className="panel text-center py-5">
-              <h2 className="mb-2">Handa ka na?</h2>
-              <p className="text-muted mb-4">Gumawa ng account at hindi mo na kailangang pumila para sa clearance.</p>
-              <div className="d-flex justify-content-center gap-2">
-                <Link to="/register" className="btn btn-ink btn-lg">Register</Link>
-                <Link to="/login" className="btn btn-line btn-lg">Log in</Link>
-              </div>
+        <section className="screen screen-photo screen-cta" style={{ backgroundImage: 'url(/images/bg/dancers.webp)' }}>
+          <div className="container text-center">
+            <span className="hero-kicker justify-content-center"><PhSun className="ph-sun" /> Para sa bawat taga-Talampas</span>
+            <h2 className="cta-title">Handa ka na?</h2>
+            <p className="cta-lead">Gumawa ng account at hindi mo na kailangang pumila para sa clearance.</p>
+            <div className="d-flex justify-content-center gap-2">
+              <Link to="/register" className="btn btn-ink btn-lg">Register</Link>
+              <Link to="/login" className="btn btn-line btn-lg">Log in</Link>
             </div>
           </div>
         </section>

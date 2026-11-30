@@ -4,7 +4,7 @@ import { usePageTitle } from '../usePageTitle'
 import { fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound } from '../lib/format'
 import { verifyChain, type BlockCheck } from '../lib/ledger'
 import type { Fund, FundSummary, LedgerBlock } from '../lib/types'
-import { Modal } from '../components/ui'
+import { Modal, SkeletonRows, SkeletonStats } from '../components/ui'
 
 export default function Transparency() {
   usePageTitle('Transparency ledger • OneSitio')
@@ -67,6 +67,7 @@ export default function Transparency() {
         </div>
       )}
 
+      {loading ? <SkeletonStats /> : (
       <div className="row g-3 mb-4">
         {(['general', 'development', 'digital_revenue'] as const).map((f) => {
           const s = funds.find((x) => x.fund === f)
@@ -83,6 +84,7 @@ export default function Transparency() {
           )
         })}
       </div>
+      )}
 
       <div className="panel">
         <div className="panel-head">
@@ -123,6 +125,7 @@ export default function Transparency() {
                   </tr>
                 )
               })}
+              {loading && <SkeletonRows rows={8} cols={6} />}
               {!loading && shown.length === 0 && (
                 <tr><td colSpan={6} className="text-muted">No entries.</td></tr>
               )}

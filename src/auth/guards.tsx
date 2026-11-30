@@ -7,7 +7,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const { session, profile, loading } = useAuth()
   const location = useLocation()
 
-  if (loading) return <PageLoader />
+  if (loading) return <PageLoader fullscreen />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   if (profileIncomplete(profile) && location.pathname !== '/app/profile') {
     return <Navigate to="/app/profile?setup=1" replace />
@@ -19,7 +19,7 @@ export function RequireStaff({ children }: { children: ReactNode }) {
   const { session, isStaff, loading } = useAuth()
   const location = useLocation()
 
-  if (loading) return <PageLoader />
+  if (loading) return <PageLoader fullscreen />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   if (!isStaff) return <Navigate to="/app" replace />
   return <>{children}</>

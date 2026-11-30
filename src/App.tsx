@@ -10,7 +10,7 @@ const Register = lazy(() => import('./pages/Register'))
 import AuthCallback from './pages/AuthCallback'
 import ResetPassword from './pages/ResetPassword'
 import NotFound from './pages/NotFound'
-import { PageLoader } from './components/ui'
+import { InitialSplash, PageLoader } from './components/ui'
 const Dashboard = lazy(() => import('./pages/app/Dashboard'))
 const RequestDocument = lazy(() => import('./pages/app/RequestDocument'))
 const MyRequests = lazy(() => import('./pages/app/MyRequests'))
@@ -23,18 +23,13 @@ const Requests = lazy(() => import('./pages/staff/Requests'))
 const Ledger = lazy(() => import('./pages/staff/Ledger'))
 const Projects = lazy(() => import('./pages/staff/Projects'))
 
-// "/#services"-style links: scroll to the section, or to the top on a normal page change.
+// Scroll to the top on a normal page change.
 function ScrollToHash() {
   const { pathname, hash } = useLocation()
 
   useEffect(() => {
-    if (hash && !hash.includes('access_token')) {
-      const el = document.getElementById(hash.slice(1))
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' })
-        return
-      }
-    }
+    // section links (/#services) are smooth-scrolled by PublicLayout; OAuth hashes are left alone
+    if (hash) return
     window.scrollTo(0, 0)
   }, [pathname, hash])
 
@@ -44,6 +39,7 @@ function ScrollToHash() {
 export default function App() {
   return (
     <>
+      <InitialSplash minMs={1800} />
       <ScrollToHash />
       <Suspense fallback={<PageLoader />}>
       <Routes>
