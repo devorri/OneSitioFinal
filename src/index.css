@@ -91,7 +91,12 @@ a:hover { color: var(--ink); text-decoration: underline; }
   font-size: 0.95rem;
   color: var(--ink);
 }
-.form-control::placeholder { color: var(--faint); }
+.form-control::placeholder { color: var(--faint); opacity: 1; font-weight: 400; }
+/* empty dropdown shows its first option as a gray hint, like a placeholder */
+.form-select.is-empty { color: var(--faint); }
+.form-select option { color: var(--ink); }
+/* empty date fields (mm/dd/yyyy) in gray too */
+input[type='date'].form-control.is-empty:not(:focus) { color: var(--faint); }
 .form-control:focus, .form-select:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(31, 79, 179, 0.1);
@@ -838,3 +843,134 @@ a:hover { color: var(--ink); text-decoration: underline; }
   .consent-backdrop { padding: 0; }
   .consent { max-height: 100svh; height: 100svh; border-radius: 0; }
 }
+
+/* ---------------------------------------------------------------------
+   Project verification (DPWH), documents & photos, citizen reports
+   --------------------------------------------------------------------- */
+.vbadge {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  font-size: 0.78rem; font-weight: 600; padding: 0.22rem 0.6rem; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--soft); color: var(--ink-2);
+}
+.vbadge-green { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+.vbadge-blue { background: var(--primary-soft); border-color: #c7d6f5; color: var(--primary); }
+.vbadge-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.vbadge-red { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+.rchip {
+  display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.76rem;
+  padding: 0.2rem 0.55rem; border-radius: 999px; background: var(--soft); color: var(--muted);
+}
+.rchip-open { background: #fef2f2; color: var(--bad); }
+
+.btn-report { background: #fff; color: var(--bad); border: 1px solid #f3c4c4; }
+.btn-report:hover, .btn-report:focus { background: #fef2f2; color: var(--bad); border-color: #eaa; }
+
+.linkish { background: none; border: 0; padding: 0; color: var(--primary); cursor: pointer; }
+.linkish:hover { text-decoration: underline; }
+.linkish:disabled { opacity: 0.6; cursor: default; }
+
+.form-section {
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); border-top: 1px solid var(--line); padding-top: 0.9rem; margin-top: 0.4rem;
+}
+.form-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+
+.project-hero { width: 100%; max-height: 300px; object-fit: cover; border-radius: var(--radius); margin-bottom: 1rem; }
+
+/* requirement checklist */
+.req-phase + .req-phase { margin-top: 1.25rem; }
+.req-phase-label { font-size: 0.78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+.req-row { border: 1px solid var(--line); border-radius: 12px; padding: 0.8rem 0.95rem; }
+.req-row + .req-row { margin-top: 0.5rem; }
+.req-main { display: flex; gap: 0.7rem; align-items: flex-start; }
+.req-icon { font-size: 1.05rem; margin-top: 1px; color: var(--faint); }
+.req-done .req-icon { color: var(--ok); }
+.req-missing { border-color: #f5d7a6; background: #fffdf7; }
+.req-missing .req-icon { color: var(--warn); }
+.req-tag { font-size: 0.7rem; font-weight: 600; padding: 0.1rem 0.45rem; border-radius: 6px; background: var(--primary-soft); color: var(--primary); }
+.req-tag-opt { background: var(--soft-2); color: var(--muted); }
+.req-must { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--ink-2); }
+.req-must li + li { margin-top: 0.15rem; }
+.req-check { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; white-space: nowrap; }
+
+.file-list { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; padding-left: 1.75rem; }
+.file-doc { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.6rem 0.75rem; background: var(--soft); border-radius: 10px; }
+.file-doc-icon { font-size: 1.5rem; color: var(--bad); line-height: 1; }
+.file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0.75rem; margin-top: 0.75rem; padding-left: 1.75rem; }
+.file-photo { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.file-photo img { width: 100%; height: 140px; object-fit: cover; display: block; }
+.file-photo .file-meta { padding: 0.55rem 0.65rem; }
+.file-meta { min-width: 0; }
+
+.upload-box { margin-top: 0.75rem; padding: 0.9rem; border: 1px dashed var(--line-2); border-radius: 12px; background: var(--soft); }
+.upload-preview { max-width: 100%; max-height: 220px; border-radius: 10px; display: block; }
+
+.submit-bar { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.submit-verified { background: #f0fdf4; border-color: #bbf7d0; }
+.submit-flagged { background: #fef2f2; border-color: #fecaca; }
+.submit-submitted { background: var(--primary-soft); border-color: #c7d6f5; }
+.submit-needs_revision { background: #fffbeb; border-color: #fde68a; }
+
+/* DPWH verdict */
+.verdict-opt { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.65rem 0.75rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.verdict-opt input { margin-top: 0.25rem; }
+.verdict-opt.active.verdict-green { border-color: #86efac; background: #f0fdf4; }
+.verdict-opt.active.verdict-amber { border-color: #fcd34d; background: #fffbeb; }
+.verdict-opt.active.verdict-red { border-color: #fca5a5; background: #fef2f2; }
+
+.vhist { list-style: none; margin: 0; padding: 0; }
+.vhist li { padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+.vhist li:last-child { border-bottom: 0; }
+
+/* report modal */
+.reason-list { display: flex; flex-direction: column; gap: 0.35rem; }
+.reason-opt { display: flex; gap: 0.55rem; align-items: center; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; font-size: 0.9rem; }
+.reason-opt.active { border-color: var(--primary); background: var(--primary-soft); }
+
+@media (max-width: 576px) {
+  .req-main { flex-wrap: wrap; }
+  .file-list, .file-grid { padding-left: 0; }
+}
+
+/* address preview: "595 Purok 6 Talampas, Bustos, Bulacan" */
+.address-preview {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.55rem 0.8rem; border-radius: 10px;
+  background: var(--primary-soft); color: var(--ink); font-size: 0.92rem;
+}
+.address-preview i { color: var(--primary); }
+
+/* password field: eye toggle, strength meter, rules checklist */
+.pw-wrap { position: relative; }
+.pw-wrap .form-control { padding-right: 2.75rem; }
+.pw-eye {
+  position: absolute; top: 50%; right: 0.35rem; transform: translateY(-50%);
+  width: 2.1rem; height: 2.1rem; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); display: grid; place-items: center;
+}
+.pw-eye:hover, .pw-eye:focus-visible { background: var(--soft-2); color: var(--ink); outline: none; }
+input[type='password']::-ms-reveal { display: none; }
+
+.pw-meter { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 0.55rem; }
+.pw-meter span { height: 4px; border-radius: 999px; background: var(--line); transition: background 0.2s; }
+.pw-l1 span:nth-child(-n + 1) { background: var(--bad); }
+.pw-l2 span:nth-child(-n + 2) { background: var(--warn); }
+.pw-l3 span:nth-child(-n + 3) { background: var(--primary); }
+.pw-l4 span { background: var(--ok); }
+.pw-meter-label { font-size: 0.78rem; color: var(--muted); margin-top: 0.3rem; }
+
+.pw-rules { list-style: none; padding: 0; margin: 0.5rem 0 0; display: grid; gap: 0.2rem; font-size: 0.82rem; color: var(--faint); }
+.pw-rules li { display: flex; gap: 0.4rem; align-items: center; }
+.pw-rules li.ok { color: var(--ok); }
+
+.pw-match { font-size: 0.82rem; margin-top: 0.45rem; color: var(--bad); display: flex; gap: 0.35rem; align-items: center; }
+.pw-match.ok { color: var(--ok); }
+
+/* PayMongo pay modal */
+.pay-methods { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pay-method {
+  display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem;
+  padding: 0.35rem 0.7rem; border: 1px solid var(--line); border-radius: 999px; background: #fff;
+}
+.pay-method i { color: var(--primary); }

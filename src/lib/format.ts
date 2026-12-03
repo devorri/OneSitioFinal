@@ -82,15 +82,41 @@ export const methodLabel: Record<PaymentMethod, string> = {
   cash: 'Cash',
 }
 
-export const PUROKS = [
-  'Purok 1 (Centrong Bayan)',
-  'Purok 2 (Tabing-Ilog)',
-  'Purok 3 (Gulod)',
-  'Purok 4 (Bustos Dam Road)',
-  'Purok 5 (San Isidro)',
-  'Purok 6 (Kabyawan)',
-  'Sitio Dulo',
-]
+/* ---------------------------------------------------------------------
+   Address: "<house no.> Purok <1-7> Talampas, Bustos, Bulacan"
+   e.g. "595 Purok 6 Talampas, Bustos, Bulacan"
+   profiles.street_address holds the house number, profiles.purok holds "Purok N".
+   --------------------------------------------------------------------- */
+export const PUROKS = ['Purok 1', 'Purok 2', 'Purok 3', 'Purok 4', 'Purok 5', 'Purok 6', 'Purok 7']
+export const BARANGAY_LINE = 'Talampas, Bustos, Bulacan'
+
+/** "purok 6", "PUROK-6 (Kabyawan)", "6" → "Purok 6". Anything outside 1–7 → null. */
+export function normalizePurok(v: string | null | undefined) {
+  const m = String(v ?? '').match(/^\s*(?:purok\s*[-#.]?\s*)?([1-7])\b/i)
+  return m ? `Purok ${m[1]}` : null
+}
+
+/** "#595", "No. 595", "house no 595" → "595" */
+export function cleanHouseNo(v: string | null | undefined) {
+  return String(v ?? '')
+    .replace(/^\s*(house\s*)?(no\.?|number|#)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toUpperCase()
+}
+
+/** e.g. 595, 12-B, 3A, 104/2, BLK 3 LOT 5 — must contain a number, max 15 chars */
+export function houseNoError(v: string) {
+  const h = cleanHouseNo(v)
+  if (!h) return 'House number is required'
+  if (h.length > 15 || !/^[0-9A-Z][0-9A-Z\-/ ]*$/.test(h) || !/\d/.test(h)) return 'Use your house number only, e.g. 595 or 12-B'
+  return null
+}
+
+export function formatAddress(p: { street_address?: string | null; purok?: string | null } | null | undefined) {
+  if (!p) return BARANGAY_LINE
+  return [cleanHouseNo(p.street_address), normalizePurok(p.purok), BARANGAY_LINE].filter(Boolean).join(' ')
+}
 
 export const ID_TYPES = [
   'Philippine National ID (PhilSys)',

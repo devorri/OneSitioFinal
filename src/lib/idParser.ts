@@ -302,16 +302,21 @@ export function parseIdText(raw: string): ParsedId {
   }
 }
 
-/** Maps an ID address onto the registration form (purok dropdown + street), and checks it's in Talampas. */
+/**
+ * Maps an ID address onto the registration form (house no. + purok dropdown), and checks it's in Talampas.
+ * "595 PUROK 6 TALAMPAS, BUSTOS, BULACAN" → { houseNo: "595", purok: "Purok 6" }
+ */
 export function addressToForm(address: string, puroks: string[]) {
   const up = address.toUpperCase()
   let purok = ''
-  const n = up.match(/\bPUROK\s*(\d)\b/)
-  if (n) purok = puroks.find((p) => p.toUpperCase().startsWith(`PUROK ${n[1]}`)) ?? ''
-  else if (/\bSITIO\s+DULO\b/.test(up)) purok = puroks.find((p) => /dulo/i.test(p)) ?? ''
+  const n = up.match(/\bPUROK\s*[-#.]?\s*([1-7])\b/)
+  if (n) purok = puroks.find((p) => p.toUpperCase() === `PUROK ${n[1]}`) ?? ''
 
   const cut = address.search(/\b(PUROK|SITIO|BRGY|BARANGAY|TALAMPAS|BUSTOS)\b/i)
-  const street = (cut === -1 ? '' : address.slice(0, cut)).replace(/[\s,]+$/, '').trim()
+  const before = (cut === -1 ? '' : address.slice(0, cut)).replace(/[\s,]+$/, '').trim()
+  // the house number is the first number-ish token, e.g. "595", "#12-B", "NO. 3A"
+  const h = before.match(/(?:^|\s)(?:NO\.?\s*|#)?(\d+[A-Z]?(?:[-/][0-9A-Z]+)?)\b/i)
+  const houseNo = h ? h[1].toUpperCase() : ''
 
-  return { purok, street, inTalampas: /\bTALAMPAS\b/.test(up) }
+  return { purok, houseNo, inTalampas: /\bTALAMPAS\b/.test(up) }
 }

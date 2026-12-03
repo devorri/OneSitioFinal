@@ -14,19 +14,21 @@ interface NavItem {
   count?: number
 }
 
-export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }) {
+export default function AppLayout({ variant }: { variant: 'resident' | 'staff' | 'dpwh' }) {
   const { profile, isStaff, signOut } = useAuth()
   const navigate = useNavigate()
-  const [counts, setCounts] = useState({ verifications: 0, requests: 0 })
+  const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0 })
 
   useEffect(() => {
-    if (variant !== 'staff') return
+    if (variant === 'resident') return
     let cancelled = false
     Promise.all([
-      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending'),
-      supabase.from('document_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review']),
-    ]).then(([v, r]) => {
-      if (!cancelled) setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0 })
+      variant === 'staff' ? supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending') : Promise.resolve({ count: 0 }),
+      variant === 'staff' ? supabase.from('document_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review']) : Promise.resolve({ count: 0 }),
+      supabase.from('project_reports').select('id', { count: 'exact', head: true }).in('status', ['open', 'under_review']),
+      supabase.from('projects').select('id', { count: 'exact', head: true }).eq('verification_status', 'submitted'),
+    ]).then(([v, r, rp, s]) => {
+      if (!cancelled) setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0 })
     })
     return () => {
       cancelled = true
@@ -38,6 +40,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
     { to: '/app/request', label: 'Request a document', icon: 'bi-file-earmark-plus' },
     { to: '/app/requests', label: 'My requests', icon: 'bi-list-check' },
     { to: '/app/household', label: 'Household', icon: 'bi-people' },
+    { to: '/app/reports', label: 'My project reports', icon: 'bi-flag' },
     { to: '/app/profile', label: 'Profile & ID', icon: 'bi-person-badge' },
   ]
 
@@ -47,9 +50,16 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
     { to: '/staff/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
     { to: '/staff/ledger', label: 'Ledger', icon: 'bi-link-45deg' },
     { to: '/staff/projects', label: 'Projects', icon: 'bi-cone-striped' },
+    { to: '/staff/reports', label: 'Citizen reports', icon: 'bi-flag', count: counts.reports },
   ]
 
-  const nav = variant === 'staff' ? staffNav : residentNav
+  const dpwhNav: NavItem[] = [
+    { to: '/dpwh', label: 'Verification queue', icon: 'bi-clipboard-check', end: true, count: counts.submitted },
+    { to: '/dpwh/reports', label: 'Citizen reports', icon: 'bi-flag', count: counts.reports },
+  ]
+
+  const nav = variant === 'staff' ? staffNav : variant === 'dpwh' ? dpwhNav : residentNav
+  const sub = variant === 'staff' ? 'Staff portal' : variant === 'dpwh' ? 'DPWH verifier' : 'Resident workspace'
   const name = fullName(profile) || profile?.email || 'Account'
 
   const logout = async () => {
@@ -76,7 +86,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
           <img src="/images/talampas-logo.png" alt="" />
           <span>
             <span className="brand-name d-block">OneSitio</span>
-            <span className="brand-sub">{variant === 'staff' ? 'Staff portal' : 'Resident workspace'}</span>
+            <span className="brand-sub">{sub}</span>
           </span>
         </Link>
 
@@ -97,7 +107,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
           <Avatar url={profile?.avatar_url} name={name} />
           <div className="flex-grow-1 min-w-0" style={{ minWidth: 0 }}>
             <div className="small fw-semibold text-truncate">{name}</div>
-            <div className="small text-muted text-truncate">{profile?.resident_code}</div>
+            <div className="small text-muted text-truncate">{variant === 'dpwh' ? 'DPWH' : profile?.resident_code}</div>
           </div>
           <button type="button" className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out">
             <i className="bi bi-box-arrow-right"></i>
@@ -111,7 +121,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' }
             <img src="/images/talampas-logo.png" alt="" />
             <span className="brand-name">OneSitio</span>
           </Link>
-          <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay staff' : 'Barangay Talampas'}</span>
+          <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay staff' : variant === 'dpwh' ? 'DPWH • Project verification' : 'Barangay Talampas'}</span>
           <div className="d-flex align-items-center gap-3">
             <LiveClock className="d-none d-sm-inline-flex" />
             <span className="small text-muted d-none d-xl-inline">{profile?.email}</span>

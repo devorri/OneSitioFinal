@@ -7,6 +7,9 @@ import { fmtDate, fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound, proj
 import type { DocumentType, FundSummary, LedgerBlock, Project, TrackResult } from '../lib/types'
 import { LiveClock, PaymentPill, PhSun, Pill, RequestStatusPill, SkeletonCards, SkeletonRows, SkeletonStats } from '../components/ui'
 import RequestStepper from '../components/RequestStepper'
+import { ReportCountChip, VerificationBadge } from '../components/ProjectBits'
+import ReportProjectModal from '../components/ReportProjectModal'
+import { loadReportCounts } from '../lib/useProject'
 
 const FAQS = [
   {
@@ -42,6 +45,8 @@ export default function Home() {
   const [funds, setFunds] = useState<FundSummary[]>([])
   const [blocks, setBlocks] = useState<LedgerBlock[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [reportCounts, setReportCounts] = useState<Map<string, { open: number; total: number }>>(new Map())
+  const [reporting, setReporting] = useState<Project | null>(null)
   const [loaded, setLoaded] = useState(false)
 
   const [code, setCode] = useState('')
@@ -56,12 +61,14 @@ export default function Home() {
       supabase.from('fund_summary').select('*'),
       supabase.from('ledger_blocks').select('*').order('block_number', { ascending: false }).limit(5),
       supabase.from('projects').select('*').order('created_at').limit(6),
-    ]).then(([d, f, b, p]) => {
+      loadReportCounts(),
+    ]).then(([d, f, b, p, rc]) => {
       if (cancelled) return
       setDocTypes((d.data as DocumentType[]) ?? [])
       setFunds((f.data as FundSummary[]) ?? [])
       setBlocks((b.data as LedgerBlock[]) ?? [])
       setProjects((p.data as Project[]) ?? [])
+      setReportCounts(rc)
       setLoaded(true)
     })
     return () => {
@@ -339,6 +346,10 @@ export default function Home() {
                       <Pill tone={projectStatusMeta[p.status].tone}>{projectStatusMeta[p.status].label}</Pill>
                       <span className="small text-muted">{p.location}</span>
                     </div>
+                    <div className="d-flex flex-wrap gap-2">
+                      <VerificationBadge status={p.verification_status} publicText />
+                      {reportCounts.get(p.id) && <ReportCountChip open={reportCounts.get(p.id)!.open} total={reportCounts.get(p.id)!.total} />}
+                    </div>
                     <h3>{p.title}</h3>
                     <p className="small text-muted mb-0">{p.description}</p>
                     <dl className="kv mt-2" style={{ gridTemplateColumns: '110px 1fr', fontSize: '0.86rem' }}>
@@ -351,6 +362,14 @@ export default function Home() {
                       </div>
                       <div className="progress-thin"><span style={{ width: `${p.progress}%` }}></span></div>
                     </div>
+                    <div className="d-flex gap-2 pt-2">
+                      <Link to={`/projects/${p.id}`} className="btn btn-line btn-sm flex-grow-1">
+                        <i className="bi bi-folder2-open"></i> Dokumento at litrato
+                      </Link>
+                      <button type="button" className="btn btn-report btn-sm" onClick={() => setReporting(p)} title="I-report kung hindi totoo ang proyekto">
+                        <i className="bi bi-flag"></i> I-report
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -358,6 +377,13 @@ export default function Home() {
             {!loaded && <SkeletonCards count={3} col="col-md-6 col-lg-4" image />}
             {loaded && projects.length === 0 && <div className="col-12 screen-empty">Wala pang naka-post na proyekto.</div>}
           </div>
+          {reporting && (
+            <ReportProjectModal
+              project={reporting}
+              onClose={() => setReporting(null)}
+              onSent={() => loadReportCounts().then(setReportCounts)}
+            />
+          )}
         </div>
       </section>
 

@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import PublicLayout from './layouts/PublicLayout'
 import AppLayout from './layouts/AppLayout'
-import { RequireAuth, RequireStaff } from './auth/guards'
+import { RequireAuth, RequireDpwh, RequireStaff } from './auth/guards'
 import Home from './pages/Home'
 const Transparency = lazy(() => import('./pages/Transparency'))
+const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
 import Login from './pages/Login'
 const Register = lazy(() => import('./pages/Register'))
 import AuthCallback from './pages/AuthCallback'
@@ -22,6 +23,12 @@ const Residents = lazy(() => import('./pages/staff/Residents'))
 const Requests = lazy(() => import('./pages/staff/Requests'))
 const Ledger = lazy(() => import('./pages/staff/Ledger'))
 const Projects = lazy(() => import('./pages/staff/Projects'))
+const ProjectWorkspace = lazy(() => import('./pages/staff/ProjectWorkspace'))
+const ProjectReports = lazy(() => import('./pages/staff/ProjectReports'))
+const MyReports = lazy(() => import('./pages/app/MyReports'))
+const DpwhDashboard = lazy(() => import('./pages/dpwh/DpwhDashboard'))
+const DpwhReview = lazy(() => import('./pages/dpwh/DpwhReview'))
+const DpwhReports = lazy(() => import('./pages/dpwh/DpwhReports'))
 
 // Scroll to the top on a normal page change.
 function ScrollToHash() {
@@ -46,6 +53,7 @@ export default function App() {
         <Route element={<PublicLayout />}>
           <Route path="/" element={<Home />} />
           <Route path="/transparency" element={<Transparency />} />
+          <Route path="/projects/:id" element={<ProjectDetail />} />
           <Route path="/register" element={<Register />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="*" element={<NotFound />} />
@@ -60,6 +68,7 @@ export default function App() {
           <Route path="requests" element={<MyRequests />} />
           <Route path="requests/:id" element={<RequestDetail />} />
           <Route path="household" element={<Household />} />
+          <Route path="reports" element={<MyReports />} />
           <Route path="profile" element={<Profile />} />
           <Route path="*" element={<NotFound />} />
         </Route>
@@ -70,6 +79,15 @@ export default function App() {
           <Route path="requests" element={<Requests />} />
           <Route path="ledger" element={<Ledger />} />
           <Route path="projects" element={<Projects />} />
+          <Route path="projects/:id" element={<ProjectWorkspace />} />
+          <Route path="reports" element={<ProjectReports />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+
+        <Route path="/dpwh" element={<RequireDpwh><AppLayout variant="dpwh" /></RequireDpwh>}>
+          <Route index element={<DpwhDashboard />} />
+          <Route path="projects/:id" element={<DpwhReview />} />
+          <Route path="reports" element={<DpwhReports />} />
           <Route path="*" element={<NotFound />} />
         </Route>
 

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { useAuth } from '../auth/context'
+import { homeFor, useAuth } from '../auth/context'
 import { rememberAccount } from '../lib/recent'
 import { fullName } from '../lib/format'
 import { PageLoader } from '../components/ui'
 
 /** Landing page after Google / Facebook sign-in or email confirmation. */
 export default function AuthCallback() {
-  const { session, profile, isStaff, loading } = useAuth()
+  const { session, profile, loading } = useAuth()
   const [timedOut, setTimedOut] = useState(false)
 
   const params = new URLSearchParams(window.location.hash.slice(1) || window.location.search)
@@ -24,7 +24,7 @@ export default function AuthCallback() {
     }
   }, [session, profile])
 
-  if (session && !loading) return <Navigate to={isStaff ? '/staff' : '/app'} replace />
+  if (session && !loading) return <Navigate to={homeFor(profile?.role)} replace />
 
   if (urlError || timedOut) {
     return (

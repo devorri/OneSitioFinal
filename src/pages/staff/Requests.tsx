@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
-import { errMsg, fmtDate, fmtDateTime, methodLabel, peso, requestStatusMeta } from '../../lib/format'
+import { errMsg, fmtDate, fmtDateTime, formatAddress, methodLabel, peso, requestStatusMeta } from '../../lib/format'
 import type { DocumentRequest, Payment, RequestEvent, RequestStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, PaymentPill, RequestStatusPill } from '../../components/ui'
 import RequestStepper from '../../components/RequestStepper'
@@ -16,7 +16,7 @@ const FILTERS = {
 } as const
 type FilterKey = keyof typeof FILTERS
 
-const SELECT = '*, document_types(name), profiles(first_name,last_name,resident_code,email,mobile,purok)'
+const SELECT = '*, document_types(name), profiles(first_name,last_name,resident_code,email,mobile,purok,street_address)'
 
 export default function Requests() {
   usePageTitle('Document requests • OneSitio')
@@ -209,7 +209,7 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
               <dt>For</dt><dd>{req.beneficiary_name}{req.household_member_id && <span className="text-muted"> (household member)</span>}</dd>
               <dt>Purpose</dt><dd>{req.purpose}</dd>
               <dt>Contact</dt><dd>{req.profiles?.mobile || '—'} · {req.profiles?.email}</dd>
-              <dt>Purok</dt><dd>{req.profiles?.purok || '—'}</dd>
+              <dt>Address</dt><dd>{req.profiles?.purok || req.profiles?.street_address ? formatAddress(req.profiles) : '—'}</dd>
               <dt>Fee</dt><dd>{Number(req.fee) === 0 ? 'Free' : peso(req.fee)}</dd>
               {payment && (<><dt>Paid via</dt><dd>{methodLabel[payment.method]} · <span className="mono small">{payment.reference_no}</span></dd></>)}
               <dt>Filed</dt><dd>{fmtDateTime(req.created_at)}</dd>

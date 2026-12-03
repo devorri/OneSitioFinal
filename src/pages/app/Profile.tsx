@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { profileIncomplete, useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
-import { CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, errMsg, fmtDateTime } from '../../lib/format'
+import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, fmtDateTime, formatAddress, houseNoError, normalizePurok } from '../../lib/format'
 import { extOf, signedUrl, uploadResidentFile } from '../../lib/storage'
 import type { Profile as ProfileT } from '../../lib/types'
 import { PageLoader, VerificationPill } from '../../components/ui'
@@ -30,8 +30,8 @@ function toDetails(p: ProfileT): Details {
     birth_date: p.birth_date ?? '',
     civil_status: p.civil_status ?? 'Single',
     mobile: p.mobile ?? '',
-    purok: p.purok ?? PUROKS[0],
-    street_address: p.street_address ?? '',
+    purok: normalizePurok(p.purok) ?? '',
+    street_address: cleanHouseNo(p.street_address),
   }
 }
 
@@ -106,7 +106,7 @@ function ProfileForm({
         last_name: p.lastName,
         suffix: p.suffix,
         birth_date: p.birthDate,
-        street_address: addr.street,
+        street_address: addr.houseNo,
       }
       const patch: Partial<Details> = {}
       for (const [k, v] of Object.entries(incoming) as [keyof Details, string][]) {
@@ -115,7 +115,7 @@ function ProfileForm({
           filled++
         }
       }
-      if (addr.purok && !profile.purok) {
+      if (addr.purok && !d.purok) {
         patch.purok = addr.purok
         filled++
       }
@@ -137,12 +137,15 @@ function ProfileForm({
     if (!d.birth_date) return setDetailsErr('Birth date is required.')
     const age = ageFrom(d.birth_date)
     if (age !== null && age < 15) return setDetailsErr('Residents must be at least 15 years old.')
+    const houseErr = houseNoError(d.street_address)
+    if (houseErr) return setDetailsErr(houseErr + '.')
+    if (!d.purok || !PUROKS.includes(d.purok)) return setDetailsErr('Select your purok (Purok 1–7).')
     setSavingDetails(true)
     const patch: Partial<ProfileT> = {
       civil_status: d.civil_status,
       mobile: d.mobile.trim() || null,
       purok: d.purok,
-      street_address: d.street_address.trim() || null,
+      street_address: cleanHouseNo(d.street_address),
     }
     if (!locked) {
       Object.assign(patch, {
@@ -212,23 +215,23 @@ function ProfileForm({
             <div className="row g-3">
               <div className="col-md-6">
                 <label className="form-label">First name</label>
-                <input className="form-control" value={d.first_name} onChange={(e) => set('first_name', e.target.value)} disabled={locked} />
+                <input className="form-control" value={d.first_name} onChange={(e) => set('first_name', e.target.value)} disabled={locked} placeholder="e.g. Juan" />
               </div>
               <div className="col-md-6">
                 <label className="form-label">Middle name</label>
-                <input className="form-control" value={d.middle_name} onChange={(e) => set('middle_name', e.target.value)} disabled={locked} />
+                <input className="form-control" value={d.middle_name} onChange={(e) => set('middle_name', e.target.value)} disabled={locked} placeholder="e.g. Santos (optional)" />
               </div>
               <div className="col-md-8">
                 <label className="form-label">Last name</label>
-                <input className="form-control" value={d.last_name} onChange={(e) => set('last_name', e.target.value)} disabled={locked} />
+                <input className="form-control" value={d.last_name} onChange={(e) => set('last_name', e.target.value)} disabled={locked} placeholder="e.g. Dela Cruz" />
               </div>
               <div className="col-md-4">
                 <label className="form-label">Suffix</label>
-                <input className="form-control" value={d.suffix} onChange={(e) => set('suffix', e.target.value)} disabled={locked} />
+                <input className="form-control" value={d.suffix} onChange={(e) => set('suffix', e.target.value)} disabled={locked} placeholder="e.g. Jr., III (optional)" />
               </div>
               <div className="col-md-6">
                 <label className="form-label">Birth date</label>
-                <input type="date" className="form-control" value={d.birth_date} onChange={(e) => set('birth_date', e.target.value)} disabled={locked} max={new Date().toISOString().slice(0, 10)} />
+                <input type="date" className={`form-control ${d.birth_date ? '' : 'is-empty'}`} value={d.birth_date} onChange={(e) => set('birth_date', e.target.value)} disabled={locked} max={new Date().toISOString().slice(0, 10)} />
               </div>
               <div className="col-md-6">
                 <label className="form-label">Civil status</label>
@@ -238,17 +241,28 @@ function ProfileForm({
               </div>
               <div className="col-md-6">
                 <label className="form-label">Mobile number</label>
-                <input type="tel" className="form-control" value={d.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="0917 123 4567" />
+                <input type="tel" className="form-control" value={d.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="e.g. 0917 123 4567" />
               </div>
-              <div className="col-md-6">
-                <label className="form-label">Purok / Sitio</label>
-                <select className="form-select" value={d.purok ?? PUROKS[0]} onChange={(e) => set('purok', e.target.value)}>
+              <div className="col-6 col-md-3">
+                <label className="form-label">House no.</label>
+                <input className="form-control" value={d.street_address} onChange={(e) => set('street_address', e.target.value)} placeholder="e.g. 595" maxLength={15} />
+              </div>
+              <div className="col-6 col-md-3">
+                <label className="form-label">Purok</label>
+                <select className={`form-select ${d.purok ? '' : 'is-empty'}`} value={d.purok ?? ''} onChange={(e) => set('purok', e.target.value)}>
+                  <option value="" disabled>e.g. Purok 6</option>
                   {PUROKS.map((p) => <option key={p}>{p}</option>)}
                 </select>
               </div>
               <div className="col-12">
-                <label className="form-label">House no. / street</label>
-                <input className="form-control" value={d.street_address} onChange={(e) => set('street_address', e.target.value)} />
+                <div className="address-preview">
+                  <i className="bi bi-geo-alt"></i>
+                  <span>
+                    {d.street_address.trim() && d.purok
+                      ? formatAddress(d)
+                      : <span className="text-muted">House no. + Purok + {BARANGAY_LINE}</span>}
+                  </span>
+                </div>
               </div>
             </div>
             <div className="d-flex align-items-center gap-3 mt-4">
@@ -320,7 +334,7 @@ function ProfileForm({
                   <IdScanner file={idFile} onFile={setIdFile} onScanned={applyScan} />
                   <div style={{ maxWidth: 380 }}>
                     <label className="form-label">ID number</label>
-                    <input className="form-control mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} placeholder="Filled in after reading your ID" />
+                    <input className="form-control mono" value={idNumber} onChange={(e) => setIdNumber(e.target.value)} placeholder="e.g. 1234-5678-9012-3456 (auto-filled from your ID)" />
                   </div>
                   {scanNote && scanNote.filled > 0 && (
                     <div className="note py-2">

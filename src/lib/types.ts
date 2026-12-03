@@ -1,4 +1,4 @@
-export type Role = 'resident' | 'secretary' | 'treasurer' | 'captain' | 'admin'
+export type Role = 'resident' | 'secretary' | 'treasurer' | 'captain' | 'admin' | 'dpwh'
 export type Verification = 'unverified' | 'pending' | 'verified' | 'rejected'
 export type RequestStatus = 'pending' | 'under_review' | 'approved' | 'ready' | 'released' | 'rejected' | 'cancelled'
 export type PaymentStatus = 'unpaid' | 'paid' | 'waived'
@@ -71,7 +71,7 @@ export interface DocumentRequest {
   updated_at: string
   released_at: string | null
   document_types?: { name: string } | null
-  profiles?: Pick<Profile, 'first_name' | 'last_name' | 'resident_code' | 'email' | 'mobile' | 'purok' | 'avatar_url'> | null
+  profiles?: Pick<Profile, 'first_name' | 'last_name' | 'resident_code' | 'email' | 'mobile' | 'purok' | 'street_address' | 'avatar_url'> | null
 }
 
 export interface RequestEvent {
@@ -105,8 +105,90 @@ export interface Project {
   image_url: string | null
   start_date: string | null
   end_date: string | null
+  project_code: string | null
+  category: string | null
+  fund_source: string | null
+  procurement_mode: string | null
+  philgeps_ref: string | null
+  contract_amount: number | null
+  contractor_license: string | null
+  contractor_address: string | null
+  latitude: number | null
+  longitude: number | null
+  verification_status: ProjectVerification
+  submitted_at: string | null
+  verified_at: string | null
+  verified_by: string | null
+  verification_remarks: string | null
   created_at: string
   updated_at: string
+}
+
+export type ProjectVerification = 'draft' | 'submitted' | 'verified' | 'needs_revision' | 'flagged'
+export type FileCategory = 'document' | 'photo'
+export type GeoSource = 'exif' | 'device' | 'manual'
+
+export interface ProjectFile {
+  id: string
+  project_id: string
+  category: FileCategory
+  kind: string
+  title: string | null
+  file_path: string
+  file_url: string
+  file_name: string | null
+  mime_type: string | null
+  size_bytes: number | null
+  sha256: string
+  caption: string | null
+  taken_at: string | null
+  latitude: number | null
+  longitude: number | null
+  geo_source: GeoSource | null
+  uploaded_by: string | null
+  created_at: string
+}
+
+export type Verdict = 'verified' | 'needs_revision' | 'flagged'
+
+export interface ProjectVerificationRow {
+  id: string
+  project_id: string
+  verifier_id: string
+  verdict: Verdict
+  remarks: string | null
+  site_inspected: boolean
+  inspection_date: string | null
+  checklist: Record<string, boolean>
+  created_at: string
+}
+
+export type ReportReason =
+  | 'does_not_exist' | 'not_started' | 'abandoned' | 'incomplete' | 'poor_quality'
+  | 'overpriced' | 'wrong_details' | 'fake_photos' | 'other'
+export type ReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed'
+
+export interface ProjectReport {
+  id: string
+  project_id: string
+  reporter_id: string
+  reason: ReportReason
+  details: string
+  evidence_path: string | null
+  latitude: number | null
+  longitude: number | null
+  status: ReportStatus
+  response: string | null
+  handled_by: string | null
+  handled_at: string | null
+  created_at: string
+  projects?: Pick<Project, 'title' | 'location'> | null
+}
+
+export interface ReportCount {
+  project_id: string
+  open_count: number
+  total_count: number
 }
 
 export interface LedgerBlock {

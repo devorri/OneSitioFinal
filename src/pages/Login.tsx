@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
-import { useAuth } from '../auth/context'
+import { homeFor, useAuth } from '../auth/context'
 import { forgetAccount, getRecentAccounts, rememberAccount, type RecentAccount } from '../lib/recent'
 import { fullName } from '../lib/format'
 import SocialButtons from '../components/SocialButtons'
@@ -154,7 +154,7 @@ function PhStar({ className }: { className?: string }) {
 export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { session, isStaff, loading } = useAuth()
+  const { session, profile, loading } = useAuth()
   const passwordRef = useRef<HTMLInputElement>(null)
 
   const [lang, setLang] = useState<Lang>(loadLang)
@@ -179,7 +179,7 @@ export default function Login() {
   const from = (location.state as { from?: string } | null)?.from
 
   if (loading && !submitting) return <PageLoader fullscreen />
-  if (session && !submitting) return <Navigate to={from ?? (isStaff ? '/staff' : '/app')} replace />
+  if (session && !submitting) return <Navigate to={from ?? homeFor(profile?.role)} replace />
 
   const changeLang = (l: Lang) => {
     setLang(l)
@@ -222,8 +222,9 @@ export default function Login() {
     }
     const { data: prof } = await supabase.from('profiles').select('first_name,last_name,role,avatar_url').eq('id', data.user.id).maybeSingle()
     const staff = !!prof && prof.role !== 'resident'
+    const home = homeFor(prof?.role)
     rememberAccount({ email: email.trim(), name: prof ? fullName(prof) || email.trim() : email.trim(), staff, avatar: prof?.avatar_url ?? null })
-    navigate(from ?? (staff ? '/staff' : '/app'), { replace: true })
+    navigate(from ?? home, { replace: true })
   }
 
   const forgot = async () => {

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
 import { useAuth } from '../auth/context'
-import { CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, errMsg } from '../lib/format'
+import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, formatAddress, houseNoError } from '../lib/format'
 import { addressToForm } from '../lib/idParser'
 import type { OcrResult } from '../lib/ocr'
 import { extOf, uploadResidentFile } from '../lib/storage'
@@ -11,6 +11,8 @@ import IdScanner from '../components/IdScanner'
 import SelfieCapture from '../components/SelfieCapture'
 import SocialButtons from '../components/SocialButtons'
 import ConsentGate from '../components/ConsentGate'
+import PasswordField from '../components/PasswordField'
+import { passwordError } from '../lib/password'
 import { CONSENT_VERSION } from '../lib/consent'
 
 const STEPS = ['Valid ID', 'Personal details', 'Selfie', 'Account']
@@ -38,7 +40,7 @@ type TextKey = Exclude<keyof Form, 'is_household_head' | 'consent'>
 
 const EMPTY: Form = {
   first_name: '', middle_name: '', last_name: '', suffix: '', birth_date: '', civil_status: 'Single',
-  mobile: '', email: '', purok: PUROKS[0], street_address: '', id_type: ID_TYPES[0], id_number: '',
+  mobile: '', email: '', purok: '', street_address: '', id_type: ID_TYPES[0], id_number: '',
   password: '', confirm: '', is_household_head: false, consent: false,
 }
 
@@ -87,19 +89,19 @@ export default function Register() {
       suffix: p.suffix,
       birth_date: p.birthDate,
       id_number: p.idNumber,
-      street_address: addr.street,
+      street_address: addr.houseNo,
       purok: addr.purok,
     }
     const willFill = (Object.keys(incoming) as TextKey[]).filter((k) => {
       const cur = form[k]
-      return !!incoming[k] && (!cur || cur === autoVals[k] || (k === 'purok' && cur === PUROKS[0]))
+      return !!incoming[k] && (!cur || cur === autoVals[k])
     })
     setForm((f) => {
       const next = { ...f }
       for (const [k, v] of Object.entries(incoming) as [TextKey, string][]) {
         if (!v) continue
         const cur = f[k]
-        const untouched = !cur || cur === autoVals[k] || (k === 'purok' && cur === PUROKS[0])
+        const untouched = !cur || cur === autoVals[k]
         if (untouched) next[k] = v
       }
       return next
@@ -120,12 +122,16 @@ export default function Register() {
       else if (age !== null && age < 15) e.birth_date = 'You must be at least 15 years old'
       if (!/^(\+63|0)9\d{2}[\s-]?\d{3}[\s-]?\d{4}$/.test(form.mobile.trim())) e.mobile = 'Use a PH mobile number, e.g. 0917 123 4567'
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) e.email = 'Enter a valid email'
-      if (!form.street_address.trim()) e.street_address = 'Required'
+      const houseErr = houseNoError(form.street_address)
+      if (houseErr) e.street_address = houseErr
+      if (!PUROKS.includes(form.purok)) e.purok = 'Select your purok'
     }
     if (s === 2 && !selfie) e.selfie = 'Please take or upload a selfie'
     if (s === 3) {
-      if (form.password.length < 8) e.password = 'At least 8 characters'
-      if (form.password !== form.confirm) e.confirm = 'Passwords don’t match'
+      const pwErr = passwordError(form.password)
+      if (pwErr) e.password = pwErr
+      if (!form.confirm) e.confirm = 'Type your password again'
+      else if (form.password !== form.confirm) e.confirm = 'Passwords don’t match'
       if (!form.consent) e.consent = 'Please confirm that your information is true'
       if (!consentAt) e.consent = 'Please accept the Data Privacy Notice and Terms and Conditions'
     }
@@ -154,7 +160,7 @@ export default function Register() {
             civil_status: form.civil_status,
             mobile: form.mobile.trim(),
             purok: form.purok,
-            street_address: form.street_address.trim(),
+            street_address: cleanHouseNo(form.street_address),
             is_household_head: form.is_household_head,
             id_type: form.id_type,
             id_number: form.id_number.trim(),
@@ -282,7 +288,7 @@ export default function Register() {
               </div>
               <div className="col-md-6">
                 <label className="form-label">ID number {tag('id_number')}</label>
-                <input className="form-control mono" value={form.id_number} onChange={(e) => set('id_number', e.target.value)} placeholder="Filled in after reading your ID" />
+                <input className="form-control mono" value={form.id_number} onChange={(e) => set('id_number', e.target.value)} placeholder="e.g. 1234-5678-9012-3456 (auto-filled from your ID)" />
               </div>
             </div>
             <IdScanner file={idFile} onFile={setIdFile} onScanned={applyScan} />
@@ -302,26 +308,26 @@ export default function Register() {
             )}
             <div className="col-md-4">
               <label className="form-label">First name {tag('first_name')}</label>
-              <input className="form-control" value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" />
+              <input className="form-control" value={form.first_name} onChange={(e) => set('first_name', e.target.value)} autoComplete="given-name" placeholder="e.g. Juan" />
               {err('first_name')}
             </div>
             <div className="col-md-3">
               <label className="form-label">Middle name {tag('middle_name')}</label>
-              <input className="form-control" value={form.middle_name} onChange={(e) => set('middle_name', e.target.value)} autoComplete="additional-name" />
+              <input className="form-control" value={form.middle_name} onChange={(e) => set('middle_name', e.target.value)} autoComplete="additional-name" placeholder="e.g. Santos (optional)" />
             </div>
             <div className="col-md-3">
               <label className="form-label">Last name {tag('last_name')}</label>
-              <input className="form-control" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" />
+              <input className="form-control" value={form.last_name} onChange={(e) => set('last_name', e.target.value)} autoComplete="family-name" placeholder="e.g. Dela Cruz" />
               {err('last_name')}
             </div>
             <div className="col-md-2">
               <label className="form-label">Suffix {tag('suffix')}</label>
-              <input className="form-control" value={form.suffix} onChange={(e) => set('suffix', e.target.value)} placeholder="Jr." />
+              <input className="form-control" value={form.suffix} onChange={(e) => set('suffix', e.target.value)} placeholder="e.g. Jr., III (optional)" />
             </div>
 
             <div className="col-md-4">
               <label className="form-label">Birth date {tag('birth_date')}</label>
-              <input type="date" className="form-control" value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+              <input type="date" className={`form-control ${form.birth_date ? '' : 'is-empty'}`} value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} max={new Date().toISOString().slice(0, 10)} />
               {err('birth_date') ||
                 (age !== null && (
                   <div className="age-chip" style={{ color: age >= 15 ? 'var(--ok)' : 'var(--bad)' }}>
@@ -338,25 +344,37 @@ export default function Register() {
             </div>
             <div className="col-md-4">
               <label className="form-label">Mobile number</label>
-              <input type="tel" className="form-control" value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="0917 123 4567" autoComplete="tel" />
+              <input type="tel" className="form-control" value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="e.g. 0917 123 4567" autoComplete="tel" />
               {err('mobile')}
             </div>
 
             <div className="col-md-6">
               <label className="form-label">Email</label>
-              <input type="email" className="form-control" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="email" />
+              <input type="email" className="form-control" value={form.email} onChange={(e) => set('email', e.target.value)} autoComplete="email" placeholder="e.g. juan.delacruz@gmail.com" />
               {err('email')}
             </div>
-            <div className="col-md-6">
-              <label className="form-label">Purok / Sitio {tag('purok')}</label>
-              <select className="form-select" value={form.purok} onChange={(e) => set('purok', e.target.value)}>
+            <div className="col-6 col-md-3">
+              <label className="form-label">House no. {tag('street_address')}</label>
+              <input className="form-control" value={form.street_address} onChange={(e) => set('street_address', e.target.value)} placeholder="e.g. 595" inputMode="text" maxLength={15} />
+              {err('street_address')}
+            </div>
+            <div className="col-6 col-md-3">
+              <label className="form-label">Purok {tag('purok')}</label>
+              <select className={`form-select ${form.purok ? '' : 'is-empty'}`} value={form.purok} onChange={(e) => set('purok', e.target.value)}>
+                <option value="" disabled>e.g. Purok 6</option>
                 {PUROKS.map((p) => <option key={p}>{p}</option>)}
               </select>
+              {err('purok')}
             </div>
             <div className="col-12">
-              <label className="form-label">House no. / street {tag('street_address')}</label>
-              <input className="form-control" value={form.street_address} onChange={(e) => set('street_address', e.target.value)} placeholder="124 Mabini St." autoComplete="street-address" />
-              {err('street_address')}
+              <div className="address-preview">
+                <i className="bi bi-geo-alt"></i>
+                <span>
+                  {form.street_address.trim() && form.purok
+                    ? formatAddress(form)
+                    : <span className="text-muted">House no. + Purok + {BARANGAY_LINE}</span>}
+                </span>
+              </div>
               {idAddress && (
                 <div className="form-text">Address on ID: {idAddress.text}</div>
               )}
@@ -392,14 +410,24 @@ export default function Register() {
         {step === 3 && (
           <div className="row g-3">
             <div className="col-md-6">
-              <label className="form-label">Password</label>
-              <input type="password" className="form-control" value={form.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" />
-              {err('password')}
+              <PasswordField
+                label="Password"
+                value={form.password}
+                onChange={(v) => set('password', v)}
+                placeholder="e.g. Talampas@2026"
+                error={errors.password}
+                showRules
+              />
             </div>
             <div className="col-md-6">
-              <label className="form-label">Confirm password</label>
-              <input type="password" className="form-control" value={form.confirm} onChange={(e) => set('confirm', e.target.value)} autoComplete="new-password" />
-              {err('confirm')}
+              <PasswordField
+                label="Confirm password"
+                value={form.confirm}
+                onChange={(v) => set('confirm', v)}
+                placeholder="Type your password again"
+                error={errors.confirm}
+                matchWith={form.password}
+              />
             </div>
             <div className="col-12">
               <div className="form-check form-switch">

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import type { Profile } from '../lib/types'
-import { AuthContext } from './context'
+import { AuthContext, STAFF_ROLES } from './context'
 
 async function fetchProfile(userId: string): Promise<Profile | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -69,7 +69,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       profile: currentProfile,
       loading,
-      isStaff: !!currentProfile && currentProfile.role !== 'resident',
+      isStaff: !!currentProfile && (STAFF_ROLES as readonly string[]).includes(currentProfile.role),
+      isDpwh: currentProfile?.role === 'dpwh',
       refreshProfile,
       signOut,
     }),

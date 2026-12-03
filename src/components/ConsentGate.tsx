@@ -40,7 +40,7 @@ const PRIVACY: Doc = {
       <ul>
         <li><b>Identity details:</b> full name, suffix, birth date, age, and civil status.</li>
         <li><b>Contact details:</b> mobile number and email address.</li>
-        <li><b>Address:</b> purok/sitio and house number or street.</li>
+        <li><b>Address:</b> house number and purok (Purok 1–7).</li>
         <li><b>Valid ID:</b> ID type, ID number, a photo of your ID, and the text read from it by our OCR scanner.</li>
         <li><b>Selfie:</b> a photo of your face, used to match you with your ID.</li>
         <li><b>Household:</b> if you are a head of household, the names and details of members you add.</li>

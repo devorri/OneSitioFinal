@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
 import { errMsg, fmtDateTime, methodLabel, peso, requestStatusMeta } from '../../lib/format'
@@ -16,6 +16,9 @@ export default function RequestDetail() {
   const [paying, setPaying] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
+  const [params, setParams] = useSearchParams()
+  const returned = params.get('payment') // "success" | "cancelled" after PayMongo
+  const [checking, setChecking] = useState<'idle' | 'checking' | 'paid' | 'pending'>('idle')
   usePageTitle(req ? `${req.reference_code} • OneSitio` : 'Request • OneSitio')
 
   const load = useCallback(async () => {
@@ -39,6 +42,37 @@ export default function RequestDetail() {
       cancelled = true
     }
   }, [load])
+
+  // Back from PayMongo: ask the server to confirm with PayMongo (works even before the webhook arrives).
+  useEffect(() => {
+    if (returned !== 'success' || !id) return
+    let stop = false
+    const run = async () => {
+      setChecking('checking')
+      for (let i = 0; i < 6 && !stop; i++) {
+        const { data } = await supabase.functions.invoke('paymongo-checkout', { body: { action: 'verify', request_id: id } })
+        if (data?.status === 'paid') {
+          if (!stop) {
+            setChecking('paid')
+            load()
+          }
+          return
+        }
+        await new Promise((r) => setTimeout(r, 2500))
+      }
+      if (!stop) setChecking('pending')
+    }
+    run()
+    return () => {
+      stop = true
+    }
+  }, [returned, id, load])
+
+  const dismissReturn = () => {
+    params.delete('payment')
+    setParams(params, { replace: true })
+    setChecking('idle')
+  }
 
   if (req === undefined) return <PageLoader />
   if (req === null) {
@@ -74,11 +108,30 @@ export default function RequestDetail() {
         </div>
       </div>
 
-      {needsPayment && (
+      {returned === 'success' && checking !== 'idle' && (
+        <div className={`note ${checking === 'paid' ? 'note-ok' : checking === 'pending' ? 'note-warn' : ''} mb-4`}>
+          <i className={`bi ${checking === 'paid' ? 'bi-check-circle' : checking === 'pending' ? 'bi-hourglass-split' : 'bi-arrow-repeat'}`}></i>
+          <span className="flex-grow-1">
+            {checking === 'checking' && 'Confirming your payment with PayMongo…'}
+            {checking === 'paid' && 'Payment received! The barangay will prepare your document and mark it ready for pickup.'}
+            {checking === 'pending' && 'We haven’t received the payment confirmation yet. If you completed the payment, it will update in a few minutes — refresh this page.'}
+          </span>
+          {checking !== 'checking' && <button type="button" className="icon-btn" onClick={dismissReturn} aria-label="Dismiss"><i className="bi bi-x"></i></button>}
+        </div>
+      )}
+      {returned === 'cancelled' && needsPaymentNote(req) && (
+        <div className="note mb-4">
+          <i className="bi bi-info-circle"></i>
+          <span className="flex-grow-1">Payment was not completed. You can try again, or pay in cash at the Barangay Hall.</span>
+          <button type="button" className="icon-btn" onClick={dismissReturn} aria-label="Dismiss"><i className="bi bi-x"></i></button>
+        </div>
+      )}
+
+      {needsPayment && checking !== 'checking' && (
         <div className="note note-warn mb-4">
           <i className="bi bi-wallet2"></i>
-          <span className="flex-grow-1">Approved! Pay {peso(req.fee)} to continue — then the barangay prepares your document.</span>
-          <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}>Pay now</button>
+          <span className="flex-grow-1">Approved! Pay {peso(req.fee)} by scanning a QR Ph code with GCash, Maya, or any bank app (or in cash at the Barangay Hall). Then the barangay prepares your document.</span>
+          <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}><i className="bi bi-qr-code"></i> Pay with QR</button>
         </div>
       )}
       {req.status === 'ready' && (
@@ -150,4 +203,8 @@ export default function RequestDetail() {
       <PayModal request={paying ? req : null} onClose={() => setPaying(false)} onPaid={load} />
     </>
   )
+}
+
+function needsPaymentNote(r: DocumentRequest) {
+  return r.status === 'approved' && r.payment_status === 'unpaid'
 }

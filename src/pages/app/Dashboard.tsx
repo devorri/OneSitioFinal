@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
-import { fmtDate, fullName, peso } from '../../lib/format'
+import { fmtDate, formatAddress, fullName, peso } from '../../lib/format'
 import type { DocumentRequest } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, RequestStatusPill, VerificationPill } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
@@ -130,8 +130,7 @@ export default function Dashboard() {
               <div>
                 <div className="fw-semibold">{fullName(profile)}</div>
                 <div className="small text-muted">
-                  {[profile.street_address, profile.purok].filter(Boolean).join(', ')}
-                  <br />Barangay Talampas, Bustos, Bulacan
+                  {formatAddress(profile)}
                 </div>
               </div>
             </div>

@@ -8,6 +8,7 @@ export interface AuthState {
   profile: Profile | null
   loading: boolean
   isStaff: boolean
+  isDpwh: boolean
   refreshProfile: () => Promise<void>
   signOut: () => Promise<void>
 }
@@ -20,7 +21,16 @@ export function useAuth() {
   return ctx
 }
 
+export const STAFF_ROLES = ['secretary', 'treasurer', 'captain', 'admin'] as const
+
+/** Where an account lands after signing in. */
+export function homeFor(role: string | null | undefined) {
+  if (role === 'dpwh') return '/dpwh'
+  if (role && (STAFF_ROLES as readonly string[]).includes(role)) return '/staff'
+  return '/app'
+}
+
 /** Google/Facebook accounts start without address/birthday — they finish it on the profile page. */
 export function profileIncomplete(p: Profile | null) {
-  return !p || !p.first_name || !p.last_name || !p.birth_date || !p.purok
+  return !p || !p.first_name || !p.last_name || !p.birth_date || !p.purok || !p.street_address
 }

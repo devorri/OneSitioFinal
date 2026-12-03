@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
-import { ageFrom, errMsg, fmtDate, fmtDateTime, fullName } from '../../lib/format'
+import { ageFrom, errMsg, fmtDate, fmtDateTime, formatAddress, fullName, normalizePurok } from '../../lib/format'
 import { nameFoundInText } from '../../lib/ocr'
 import { signedUrl } from '../../lib/storage'
 import type { Profile, Verification } from '../../lib/types'
@@ -89,7 +89,7 @@ export default function Residents() {
                         </div>
                       </div>
                     </td>
-                    <td className="small">{p.purok || '—'}</td>
+                    <td className="small">{normalizePurok(p.purok) || '—'}</td>
                     <td className="small">{p.id_type || '—'}</td>
                     <td className="small text-muted">{fmtDate(p.updated_at)}</td>
                     <td className="text-end"><VerificationPill status={p.verification_status} /></td>
@@ -164,7 +164,7 @@ function ResidentModal({ resident, onClose, onDone }: { resident: Profile; onClo
             <dt>Resident ID</dt><dd className="mono">{resident.resident_code}</dd>
             <dt>Birth date</dt><dd>{fmtDate(resident.birth_date)}{age !== null && ` (${age})`}</dd>
             <dt>Civil status</dt><dd>{resident.civil_status || '—'}</dd>
-            <dt>Address</dt><dd>{[resident.street_address, resident.purok].filter(Boolean).join(', ') || '—'}</dd>
+            <dt>Address</dt><dd>{resident.purok || resident.street_address ? formatAddress(resident) : '—'}</dd>
             <dt>Mobile</dt><dd>{resident.mobile || '—'}</dd>
             <dt>Email</dt><dd>{resident.email}</dd>
             <dt>ID type</dt><dd>{resident.id_type || '—'}</dd>
