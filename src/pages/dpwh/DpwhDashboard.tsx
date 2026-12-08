@@ -9,6 +9,7 @@ import { loadReportCounts } from '../../lib/useProject'
 import type { Project, ProjectVerification } from '../../lib/types'
 import { EmptyState, Pill, SkeletonRows, SkeletonStats } from '../../components/ui'
 import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits'
+import { ProjectsOverviewMap } from '../../components/ProjectMap'
 
 type Filter = 'queue' | ProjectVerification | 'all'
 
@@ -72,6 +73,12 @@ export default function DpwhDashboard() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {rows && rows.length > 0 && (
+        <div className="mb-4">
+          <ProjectsOverviewMap projects={rows} linkBase="/dpwh/projects" height={300} />
         </div>
       )}
 

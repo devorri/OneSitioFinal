@@ -45,19 +45,31 @@ export default function Profile() {
   const navigate = useNavigate()
 
   if (!profile) return <PageLoader />
-  return <ProfileForm key={profile.id} profile={profile} providers={user?.app_metadata?.providers as string[] | undefined} setup={params.get('setup') === '1'} onSaved={refreshProfile} navigate={navigate} />
+  return (
+    <ProfileForm
+      key={profile.id}
+      profile={profile}
+      providers={user?.app_metadata?.providers as string[] | undefined}
+      setup={params.get('setup') === '1'}
+      verifiedEmail={params.get('verified_email')}
+      onSaved={refreshProfile}
+      navigate={navigate}
+    />
+  )
 }
 
 function ProfileForm({
   profile,
   providers,
   setup,
+  verifiedEmail,
   onSaved,
   navigate,
 }: {
   profile: ProfileT
   providers?: string[]
   setup: boolean
+  verifiedEmail: string | null
   onSaved: () => Promise<void>
   navigate: ReturnType<typeof useNavigate>
 }) {
@@ -253,6 +265,20 @@ function ProfileForm({
         </div>
         <VerificationPill status={profile.verification_status} />
       </div>
+
+      {verifiedEmail && (
+        <div className="note note-ok mb-3">
+          <i className="bi bi-envelope-check"></i>
+          <span>
+            <strong>Email verified!</strong>{' '}
+            {verifiedEmail === 'upload_failed'
+              ? 'Your account is confirmed, but the automatic ID upload didn’t finish. Please upload your valid ID and selfie on the right to get verified.'
+              : canSubmitId
+                ? 'Your email is confirmed. Upload your valid ID and selfie on the right so the Barangay Secretary can verify your account.'
+                : 'Your email address has been confirmed.'}
+          </span>
+        </div>
+      )}
 
       <div className="row g-3">
         <div className="col-lg-7">

@@ -71,6 +71,8 @@ const text = {
     errEmpty: 'Ilagay ang iyong email at password.',
     errInvalid: 'Mali ang email o password.',
     errUnconfirmed: 'Hindi pa kumpirmado ang email mo. Tingnan ang iyong inbox.',
+    resendConfirm: 'Ipadala muli ang verification email',
+    resendSent: 'Nagpadala kami ng bagong verification link sa iyong email.',
     createAccount: 'Gumawa ng bagong account',
     footer: [
       { label: 'Magrehistro', to: '/register' },
@@ -119,6 +121,8 @@ const text = {
     errEmpty: 'Please enter your email and password.',
     errInvalid: 'Incorrect email or password.',
     errUnconfirmed: 'Your email isn’t confirmed yet. Please check your inbox.',
+    resendConfirm: 'Resend verification email',
+    resendSent: 'We sent a fresh verification link to your email.',
     createAccount: 'Create new account',
     footer: [
       { label: 'Sign up', to: '/register' },
@@ -133,7 +137,7 @@ const text = {
   },
 }
 
-type MsgKey = 'errEmpty' | 'errInvalid' | 'errUnconfirmed' | 'needEmail' | 'resetSent'
+type MsgKey = 'errEmpty' | 'errInvalid' | 'errUnconfirmed' | 'needEmail' | 'resetSent' | 'resendSent'
 
 function PhSun({ className }: { className?: string }) {
   return (
@@ -179,6 +183,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<MsgKey | string | null>(null)
   const [info, setInfo] = useState<MsgKey | null>(null)
+  const [resendingConfirm, setResendingConfirm] = useState(false)
 
   const from = (location.state as { from?: string } | null)?.from
 
@@ -239,6 +244,26 @@ export default function Login() {
     }
     await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` })
     setInfo('resetSent')
+  }
+
+  const resendVerification = async () => {
+    if (!email.trim()) {
+      setInfo('needEmail')
+      return
+    }
+    setResendingConfirm(true)
+    const { error: resendErr } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+    })
+    setResendingConfirm(false)
+    if (resendErr) {
+      setError(resendErr.message)
+    } else {
+      setError(null)
+      setInfo('resendSent')
+    }
   }
 
   const msg = (k: MsgKey | string) => (k in t ? (t[k as MsgKey] as string) : k)
@@ -323,9 +348,21 @@ export default function Login() {
                 </div>
 
                 {error && (
-                  <div className="alert alert-danger py-2 px-3 small d-flex align-items-center gap-2 mb-3">
-                    <i className="bi bi-exclamation-circle"></i>
-                    <div>{msg(error)}</div>
+                  <div className="alert alert-danger py-2 px-3 small d-flex align-items-start gap-2 mb-3">
+                    <i className="bi bi-exclamation-circle mt-1"></i>
+                    <div>
+                      <div>{msg(error)}</div>
+                      {error === 'errUnconfirmed' && (
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0 mt-1 text-danger fw-semibold"
+                          onClick={resendVerification}
+                          disabled={resendingConfirm}
+                        >
+                          {resendingConfirm ? 'Sending…' : t.resendConfirm}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
                 {info && (

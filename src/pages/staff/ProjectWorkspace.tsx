@@ -6,6 +6,7 @@ import { errMsg } from '../../lib/format'
 import { missingRequirements } from '../../lib/projectChecklist'
 import { useProjectBundle } from '../../lib/useProject'
 import ProjectFilesPanel from '../../components/ProjectFilesPanel'
+import { ProjectSiteMap } from '../../components/ProjectMap'
 import { ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
 import ReportsList from '../../components/ReportsList'
 import { EmptyState, PageLoader } from '../../components/ui'
@@ -77,6 +78,7 @@ export default function ProjectWorkspace() {
 
       <div className="row g-4">
         <div className="col-xl-8 d-flex flex-column gap-4">
+          <ProjectSiteMap project={p} files={data.files} />
           <ProjectFilesPanel project={p} files={data.files} mode="edit" onChanged={reload} />
           <ReportsList scope="staff" projectId={p.id} />
         </div>

@@ -9,6 +9,8 @@ export interface AuthState {
   loading: boolean
   isStaff: boolean
   isDpwh: boolean
+  isRecovery: boolean
+  clearRecovery: () => void
   refreshProfile: () => Promise<void>
   signOut: () => Promise<void>
 }

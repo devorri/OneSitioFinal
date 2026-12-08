@@ -1,8 +1,10 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import PublicLayout from './layouts/PublicLayout'
 import AppLayout from './layouts/AppLayout'
 import { RequireAuth, RequireDpwh, RequireStaff } from './auth/guards'
+import { useAuth } from './auth/context'
+import { getInitialAuthParams, parseAuthParams } from './lib/authRedirect'
 import Home from './pages/Home'
 const Transparency = lazy(() => import('./pages/Transparency'))
 const ProjectDetail = lazy(() => import('./pages/ProjectDetail'))
@@ -28,6 +30,9 @@ const ProjectWorkspace = lazy(() => import('./pages/staff/ProjectWorkspace'))
 const ProjectReports = lazy(() => import('./pages/staff/ProjectReports'))
 const AdminReports = lazy(() => import('./pages/staff/AdminReports'))
 const MyReports = lazy(() => import('./pages/app/MyReports'))
+const ResidentConcerns = lazy(() => import('./pages/app/Concerns'))
+const Announcements = lazy(() => import('./pages/staff/Announcements'))
+const StaffConcerns = lazy(() => import('./pages/staff/Concerns'))
 const DpwhDashboard = lazy(() => import('./pages/dpwh/DpwhDashboard'))
 const DpwhReview = lazy(() => import('./pages/dpwh/DpwhReview'))
 const DpwhReports = lazy(() => import('./pages/dpwh/DpwhReports'))
@@ -45,10 +50,40 @@ function ScrollToHash() {
   return null
 }
 
+/**
+ * Catches Supabase verification / OAuth / password-reset redirects that fall back
+ * to the Site URL (`/`) when `/auth/callback` isn't matched, and forwards them cleanly.
+ */
+function AuthRedirectCatcher() {
+  const { pathname, search, hash } = useLocation()
+  const navigate = useNavigate()
+  const { isRecovery } = useAuth()
+
+  useEffect(() => {
+    if (pathname === '/auth/callback' || pathname === '/reset-password') return
+    if (isRecovery) {
+      navigate('/reset-password', { replace: true })
+      return
+    }
+    const live = parseAuthParams(pathname, search, hash)
+    const snap = getInitialAuthParams()
+    const match = live.hasAuthParams ? live : snap?.hasAuthParams && snap.pathname === pathname ? snap : null
+    if (!match) return
+    const dest = match.type === 'recovery' ? '/reset-password' : '/auth/callback'
+    navigate(`${dest}${live.search}${live.hash}`, { replace: true })
+  }, [hash, isRecovery, navigate, pathname, search])
+
+  return null
+}
+
 export default function App() {
+  const { pathname } = useLocation()
+  const skipSplash = pathname === '/auth/callback' || pathname === '/reset-password'
+
   return (
     <>
-      <InitialSplash minMs={1800} />
+      {!skipSplash && <InitialSplash minMs={1800} />}
+      <AuthRedirectCatcher />
       <ScrollToHash />
       <Suspense fallback={<PageLoader />}>
       <Routes>
@@ -70,6 +105,7 @@ export default function App() {
           <Route path="requests" element={<MyRequests />} />
           <Route path="requests/:id" element={<RequestDetail />} />
           <Route path="household" element={<Household />} />
+          <Route path="concerns" element={<ResidentConcerns />} />
           <Route path="reports" element={<MyReports />} />
           <Route path="profile" element={<Profile />} />
           <Route path="*" element={<NotFound />} />
@@ -84,6 +120,8 @@ export default function App() {
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:id" element={<ProjectWorkspace />} />
           <Route path="reports" element={<ProjectReports />} />
+          <Route path="concerns" element={<StaffConcerns />} />
+          <Route path="announcements" element={<Announcements />} />
           <Route path="logs" element={<AdminReports />} />
           <Route path="*" element={<NotFound />} />
         </Route>

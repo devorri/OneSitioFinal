@@ -21,7 +21,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
   const { now, isSimulated, offsetSeconds, reset, busy: clockBusy } = useClock()
   const navigate = useNavigate()
   const location = useLocation()
-  const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0, readyOrPay: 0 })
+  const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0, readyOrPay: 0, concerns: 0 })
 
   const loadCounts = useCallback(async () => {
     if (variant === 'resident') {
@@ -35,13 +35,14 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
       setCounts((c) => ({ ...c, readyOrPay }))
       return
     }
-    const [v, r, rp, s] = await Promise.all([
+    const [v, r, rp, s, cc] = await Promise.all([
       variant === 'staff' ? supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending') : Promise.resolve({ count: 0 }),
       variant === 'staff' ? supabase.from('document_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review']) : Promise.resolve({ count: 0 }),
       supabase.from('project_reports').select('id', { count: 'exact', head: true }).in('status', ['open', 'under_review']),
       supabase.from('projects').select('id', { count: 'exact', head: true }).eq('verification_status', 'submitted'),
+      variant === 'staff' ? supabase.from('community_concerns').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']) : Promise.resolve({ count: 0 }),
     ])
-    setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0, readyOrPay: 0 })
+    setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0, readyOrPay: 0, concerns: cc.count ?? 0 })
   }, [variant, profile])
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
     { to: '/app', label: 'Overview', icon: 'bi-house', end: true },
     { to: '/app/request', label: 'Request a document', icon: 'bi-file-earmark-plus' },
     { to: '/app/requests', label: 'My requests', icon: 'bi-list-check', count: counts.readyOrPay },
+    { to: '/app/concerns', label: 'Community concerns', icon: 'bi-life-preserver' },
     { to: '/app/household', label: 'Household', icon: 'bi-people' },
     { to: '/app/reports', label: 'My project reports', icon: 'bi-flag' },
     { to: '/app/profile', label: 'Profile & ID', icon: 'bi-person-badge' },
@@ -67,6 +69,8 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
     { to: '/staff', label: 'Overview', icon: 'bi-speedometer2', end: true },
     { to: '/staff/residents', label: 'Residents & IDs', icon: 'bi-people', count: counts.verifications },
     { to: '/staff/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
+    { to: '/staff/concerns', label: 'Community concerns', icon: 'bi-life-preserver', count: counts.concerns },
+    { to: '/staff/announcements', label: 'Announcements', icon: 'bi-megaphone' },
     { to: '/staff/logs', label: 'Logs & reports', icon: 'bi-journal-text' },
     { to: '/staff/ledger', label: 'Ledger', icon: 'bi-link-45deg' },
     { to: '/staff/projects', label: 'Projects', icon: 'bi-cone-striped' },

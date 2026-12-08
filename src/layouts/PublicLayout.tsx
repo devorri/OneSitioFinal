@@ -4,6 +4,7 @@ import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
 import { homeFor, useAuth } from '../auth/context'
 import { useClock } from '../lib/clock'
+import { useSettings } from '../lib/settings'
 import DateSimulator from '../components/DateSimulator'
 
 const NAV = [
@@ -77,6 +78,7 @@ function useActiveSection(enabled: boolean) {
 export default function PublicLayout() {
   const { session, profile } = useAuth()
   const { now } = useClock()
+  const { settings } = useSettings()
   const location = useLocation()
   const onHome = location.pathname === '/'
   const [menuOpen, setMenuOpen] = useState(false)
@@ -167,13 +169,15 @@ export default function PublicLayout() {
             <div className="col-lg-4">
               <h4>Barangay Hall</h4>
               <ul>
-                <li>Barangay Talampas, Bustos, Bulacan 3007</li>
-                <li>Monday – Friday, 8:00 AM – 5:00 PM</li>
+                <li>{settings.hall_address}</li>
+                <li>{settings.office_hours_label}</li>
+                {settings.contact_phone && <li>Tel: {settings.contact_phone}</li>}
+                {settings.contact_email && <li>Email: {settings.contact_email}</li>}
               </ul>
             </div>
           </div>
           <div className="footer-bottom">
-            <span>© {now.getFullYear()} OneSitio · Sangguniang Barangay ng Talampas</span>
+            <span>© {now.getFullYear()} OneSitio · {settings.barangay_name}</span>
             <span>A student project inspired by the CADENA Act (SB 1506). Not an official government service.</span>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { formatOffset, useClock } from '../lib/clock'
+import { useSettings } from '../lib/settings'
 import { requestStatusMeta, verificationMeta } from '../lib/format'
 import type { PaymentStatus, RequestStatus, Verification } from '../lib/types'
 
@@ -119,7 +120,7 @@ export function SkeletonPage() {
    --------------------------------------------------------------------- */
 const PH_TZ = 'Asia/Manila'
 
-function phParts(d: Date) {
+function phParts(d: Date, openHour = 8, closeHour = 17) {
   const time = new Intl.DateTimeFormat('en-PH', { timeZone: PH_TZ, hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(d)
   const shortTime = new Intl.DateTimeFormat('en-PH', { timeZone: PH_TZ, hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
   const date = new Intl.DateTimeFormat('en-PH', { timeZone: PH_TZ, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(d)
@@ -128,14 +129,15 @@ function phParts(d: Date) {
   const wd = new Intl.DateTimeFormat('en-US', { timeZone: PH_TZ, weekday: 'short' }).format(d)
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: PH_TZ, hour: 'numeric', hourCycle: 'h23' }).format(d))
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd)
-  const hallOpen = weekday >= 1 && weekday <= 5 && hour >= 8 && hour < 17
+  const hallOpen = weekday >= 1 && weekday <= 5 && hour >= openHour && hour < closeHour
   return { time, shortTime, date, shortDate, hallOpen }
 }
 
 /** variant "text": one plain line with time, date and Barangay Hall status. "chip": compact pill for headers. */
 export function LiveClock({ variant = 'chip', className = '' }: { variant?: 'chip' | 'text'; className?: string }) {
   const { now, isSimulated, offsetSeconds } = useClock()
-  const p = phParts(now)
+  const { settings } = useSettings()
+  const p = phParts(now, settings.open_hour, settings.close_hour)
 
   if (variant === 'text') {
     return (

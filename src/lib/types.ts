@@ -254,7 +254,7 @@ export interface TrackResult {
   updated_at: string
 }
 
-export type NotificationKind = 'verification' | 'request' | 'payment' | 'project' | 'report' | 'system'
+export type NotificationKind = 'verification' | 'request' | 'payment' | 'project' | 'report' | 'announcement' | 'concern' | 'system'
 export type NotificationTone = 'blue' | 'green' | 'amber' | 'red' | 'gray'
 
 export interface AppNotification {
@@ -267,4 +267,64 @@ export interface AppNotification {
   link: string | null
   read_at: string | null
   created_at: string
+}
+
+export interface FaqItem {
+  q: string
+  a: string
+}
+
+export interface BarangaySettings {
+  barangay_name: string
+  hall_address: string
+  office_hours_label: string
+  open_hour: number
+  close_hour: number
+  contact_phone: string | null
+  contact_email: string | null
+  captain_name: string
+  secretary_name: string
+  treasurer_name: string
+  faqs: FaqItem[]
+}
+
+export type AnnouncementCategory = 'general' | 'advisory' | 'emergency' | 'event' | 'health' | 'assistance'
+
+export interface Announcement {
+  id: string
+  title: string
+  body: string
+  category: AnnouncementCategory
+  pinned: boolean
+  published: boolean
+  expires_at: string | null
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ConcernCategory = 'streetlight' | 'drainage' | 'garbage' | 'road' | 'peace_order' | 'health' | 'other'
+export type ConcernPriority = 'low' | 'normal' | 'urgent'
+export type ConcernStatus = 'open' | 'in_progress' | 'resolved' | 'closed'
+
+export interface CommunityConcern {
+  id: string
+  ticket_code: string
+  reporter_id: string
+  category: ConcernCategory
+  priority: ConcernPriority
+  purok: string | null
+  location_detail: string | null
+  title: string
+  description: string
+  photo_path: string | null
+  latitude: number | null
+  longitude: number | null
+  status: ConcernStatus
+  staff_response: string | null
+  handled_by: string | null
+  handled_at: string | null
+  created_at: string
+  updated_at: string
+  profiles?: Pick<Profile, 'first_name' | 'last_name' | 'resident_code' | 'email' | 'mobile' | 'purok'> | null
 }

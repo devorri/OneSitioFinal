@@ -19,18 +19,26 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionReady, setSessionReady] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileFor, setProfileFor] = useState<string | null>(null)
+  const [isRecovery, setIsRecovery] = useState(false)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
       setSessionReady(true)
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       setSession(s)
       setSessionReady(true)
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecovery(true)
+      } else if (event === 'SIGNED_OUT') {
+        setIsRecovery(false)
+      }
     })
     return () => sub.subscription.unsubscribe()
   }, [])
+
+  const clearRecovery = useCallback(() => setIsRecovery(false), [])
 
   const userId = session?.user.id ?? null
 
@@ -71,10 +79,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isStaff: !!currentProfile && (STAFF_ROLES as readonly string[]).includes(currentProfile.role),
       isDpwh: currentProfile?.role === 'dpwh',
+      isRecovery,
+      clearRecovery,
       refreshProfile,
       signOut,
     }),
-    [session, currentProfile, loading, refreshProfile, signOut],
+    [session, currentProfile, loading, isRecovery, clearRecovery, refreshProfile, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

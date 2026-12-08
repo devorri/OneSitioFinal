@@ -8,6 +8,7 @@ import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo,
 import { addressToForm } from '../lib/idParser'
 import type { OcrResult } from '../lib/ocr'
 import { extOf, uploadResidentFile } from '../lib/storage'
+import { savePendingUpload } from '../lib/pendingUpload'
 import { sendAdminEmail, sendEmailNotification } from '../lib/emailjs'
 import IdScanner from '../components/IdScanner'
 import SelfieCapture from '../components/SelfieCapture'
@@ -180,6 +181,19 @@ export default function Register() {
         throw new Error('This email is already registered. Please log in instead.')
       }
       if (!data.session || !data.user) {
+        if (idFile && selfie) {
+          await savePendingUpload({
+            email: form.email.trim(),
+            idFile,
+            idExt: extOf(idFile),
+            selfie,
+            firstName: form.first_name.trim(),
+            lastName: form.last_name.trim(),
+            mobile: form.mobile.trim(),
+            purok: form.purok,
+            idType: form.id_type,
+          })
+        }
         setDone('confirm-email')
         return
       }
@@ -223,6 +237,27 @@ export default function Register() {
     }
   }
 
+  const [resending, setResending] = useState(false)
+  const [resendNote, setResendNote] = useState('')
+
+  const resendConfirmation = async () => {
+    setResending(true)
+    setResendNote('')
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: form.email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      })
+      if (error) throw error
+      setResendNote('New confirmation link sent! Check your inbox and Spam folder.')
+    } catch (e) {
+      setResendNote(errMsg(e))
+    } finally {
+      setResending(false)
+    }
+  }
+
   const err = (k: keyof typeof errors) => errors[k] && <div className="field-error">{errors[k]}</div>
   const tag = (k: TextKey) => fromId.has(k) && <span className="from-id">from ID</span>
 
@@ -232,12 +267,18 @@ export default function Register() {
         <div className="panel text-center p-5">
           {done === 'confirm-email' ? (
             <>
-              <i className="bi bi-envelope-check" style={{ fontSize: '2.2rem' }}></i>
+              <i className="bi bi-envelope-check" style={{ fontSize: '2.2rem', color: 'var(--ok)' }}></i>
               <h1 className="h3 mt-3">Check your email</h1>
               <p className="text-muted">
-                We sent a confirmation link to <strong>{form.email}</strong>. After confirming, log in and upload your ID and selfie under <em>Profile &amp; ID</em> to get verified.
+                We sent a confirmation link to <strong>{form.email}</strong>. Click the link in your email to verify your account — if you open it in this browser, we’ll automatically submit your ID and selfie for you.
               </p>
-              <Link to="/login" className="btn btn-ink mt-2">Go to login</Link>
+              <div className="d-flex justify-content-center flex-wrap gap-2 mt-3">
+                <Link to="/login" className="btn btn-ink">Go to login</Link>
+                <button type="button" className="btn btn-line" onClick={resendConfirmation} disabled={resending}>
+                  {resending ? 'Sending…' : 'Resend link'}
+                </button>
+              </div>
+              {resendNote && <p className="small text-muted mt-3 mb-0">{resendNote}</p>}
             </>
           ) : (
             <>

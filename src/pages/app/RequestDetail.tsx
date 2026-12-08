@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
+import { useSettings } from '../../lib/settings'
 import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
 import { errMsg, fmtDateTime, fullName, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
 import type { DocumentRequest, Payment, RequestEvent } from '../../lib/types'
@@ -15,6 +16,7 @@ export default function RequestDetail() {
   const { id } = useParams()
   const { profile } = useAuth()
   const { now } = useClock()
+  const { settings } = useSettings()
   const [req, setReq] = useState<DocumentRequest | null | undefined>(undefined)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [payment, setPayment] = useState<Payment | null>(null)
@@ -144,7 +146,7 @@ export default function RequestDetail() {
       {req.status === 'ready' && (
         <div className="note note-ok mb-4">
           <i className="bi bi-check-circle"></i>
-          <span>Ready for pickup at the Barangay Hall (Mon–Fri, 8 AM–5 PM). Bring a valid ID and your reference code <strong className="mono">{req.reference_code}</strong>.</span>
+          <span>Ready for pickup at the Barangay Hall ({settings.office_hours_label}). Bring a valid ID and your reference code <strong className="mono">{req.reference_code}</strong>.</span>
         </div>
       )}
       {(req.status === 'rejected' || req.status === 'cancelled') && (

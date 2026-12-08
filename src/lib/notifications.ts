@@ -7,6 +7,8 @@ export const notificationIcon: Record<NotificationKind, string> = {
   payment: 'bi-wallet2',
   project: 'bi-cone-striped',
   report: 'bi-flag',
+  announcement: 'bi-megaphone',
+  concern: 'bi-life-preserver',
   system: 'bi-bell',
 }
 

@@ -4,32 +4,16 @@ import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
 import { homeFor, useAuth } from '../auth/context'
 import { useClock } from '../lib/clock'
+import { useSettings } from '../lib/settings'
 import { fmtDate, fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound, projectScheduleInfo, projectStatusMeta } from '../lib/format'
 import type { DocumentType, FundSummary, LedgerBlock, Project, TrackResult } from '../lib/types'
 import { LiveClock, PaymentPill, PhSun, Pill, RequestStatusPill, SkeletonCards, SkeletonRows, SkeletonStats } from '../components/ui'
 import RequestStepper from '../components/RequestStepper'
 import { ReportCountChip, VerificationBadge } from '../components/ProjectBits'
 import ReportProjectModal from '../components/ReportProjectModal'
+import AnnouncementsFeed from '../components/AnnouncementsFeed'
+import { ProjectsOverviewMap } from '../components/ProjectMap'
 import { loadReportCounts } from '../lib/useProject'
-
-const FAQS = [
-  {
-    q: 'Sino ang maaaring gumawa ng OneSitio account?',
-    a: 'Lahat ng residente ng Barangay Talampas na 15 taong gulang pataas. Para sa edad 15–17, puwede ang School ID. Ang head of household ay puwedeng mag-request para sa mga anak o nakatatandang kasama sa bahay.',
-  },
-  {
-    q: 'Paano nabe-verify ang aking account?',
-    a: 'I-upload ang litrato ng valid ID at isang selfie. Babasahin ng OCR ang ID para mapabilis ang pag-check, pero ang Kalihim ng Barangay pa rin ang mag-aapruba bago ka makapag-request.',
-  },
-  {
-    q: 'Paano magbayad?',
-    a: 'Kapag naaprubahan ang request, puwede kang magbayad online (GCash, Maya, QR Ph, o card) o ng cash sa Barangay Hall. Libre ang Certificate of Indigency.',
-  },
-  {
-    q: 'Ano ang “tamper-evident” ledger?',
-    a: 'Bawat alokasyon, koleksyon, at gastos ay naitatala bilang sunod-sunod na block na may SHA-256 hash ng nauna. Kapag may binago, masisira ang chain — at puwede itong i-check ng kahit sino sa Transparency page.',
-  },
-]
 
 const STEPS = [
   ['bi-person-plus', 'Mag-register', 'Ilagay ang detalye mo, i-upload ang valid ID, at kumuha ng selfie.'],
@@ -85,6 +69,7 @@ export default function Home() {
   usePageTitle('OneSitio • Barangay Talampas, Bustos, Bulacan')
   const { session, profile } = useAuth()
   const { now } = useClock()
+  const { settings } = useSettings()
 
   const [docTypes, setDocTypes] = useState<DocumentType[]>([])
   const [funds, setFunds] = useState<FundSummary[]>([])
@@ -224,6 +209,9 @@ export default function Home() {
       <section id="services" className="screen screen-light">
         <img src="/images/clipart/salakot.webp" alt="" className="clip clip-salakot" aria-hidden="true" loading="lazy" decoding="async" />
         <div className="container position-relative">
+          <div className="mb-5">
+            <AnnouncementsFeed limit={3} />
+          </div>
           <div className="section-head">
             <span className="eyebrow">Documents</span>
             <h2>Mga dokumentong puwedeng i-request online</h2>
@@ -426,6 +414,11 @@ export default function Home() {
             {!loaded && <SkeletonCards count={3} col="col-md-6 col-lg-4" image />}
             {loaded && projects.length === 0 && <div className="col-12 screen-empty">Wala pang naka-post na proyekto.</div>}
           </div>
+          {loaded && projects.length > 0 && (
+            <div className="mt-4">
+              <ProjectsOverviewMap projects={projects} linkBase="/projects" height={320} />
+            </div>
+          )}
           {reporting && (
             <ReportProjectModal
               project={reporting}
@@ -476,7 +469,7 @@ export default function Home() {
             <h2>Mga madalas itanong</h2>
           </div>
           <div className="panel faq-panel">
-            {FAQS.map((f, i) => (
+            {settings.faqs.map((f, i) => (
               <div className="faq-item" key={f.q}>
                 <button type="button" className="faq-q" onClick={() => setOpenFaq(openFaq === i ? null : i)} aria-expanded={openFaq === i}>
                   {f.q}

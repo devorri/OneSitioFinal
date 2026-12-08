@@ -5,6 +5,7 @@ import { useProjectBundle } from '../lib/useProject'
 import { missingRequirements } from '../lib/projectChecklist'
 import { checkFileIntegrity } from '../lib/projectFiles'
 import ProjectFilesPanel from '../components/ProjectFilesPanel'
+import { ProjectSiteMap } from '../components/ProjectMap'
 import { ProjectSummary, VerificationHistory } from '../components/ProjectSummary'
 import ReportProjectModal from '../components/ReportProjectModal'
 import { EmptyState, PageLoader } from '../components/ui'
@@ -43,6 +44,7 @@ export default function ProjectDetail() {
       <div className="row g-4">
         <div className="col-lg-8 d-flex flex-column gap-4">
           <ProjectSummary project={p} reports={data.reports} publicText />
+          <ProjectSiteMap project={p} files={data.files} />
           <ProjectFilesPanel project={p} files={data.files} mode="view" />
         </div>
 

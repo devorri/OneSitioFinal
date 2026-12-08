@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
@@ -9,6 +9,7 @@ import type { DocumentRequest } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill, VerificationPill } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
 import Avatar from '../../components/Avatar'
+import AnnouncementsFeed from '../../components/AnnouncementsFeed'
 
 function greeting(d: Date) {
   const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', hourCycle: 'h23' }).format(d))
@@ -20,6 +21,8 @@ export default function Dashboard() {
   const { profile } = useAuth()
   const { now } = useClock()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const verifiedEmail = searchParams.get('verified_email')
   const [requests, setRequests] = useState<DocumentRequest[] | null>(null)
 
   useEffect(() => {
@@ -54,7 +57,20 @@ export default function Dashboard() {
         <Link to="/app/request" className="btn btn-ink"><i className="bi bi-plus-lg"></i> Request a document</Link>
       </div>
 
+      {verifiedEmail && (
+        <div className="note note-ok mb-3">
+          <i className="bi bi-envelope-check"></i>
+          <span>
+            <strong>Email verified!</strong>{' '}
+            {verifiedEmail === 'submitted'
+              ? 'Your valid ID and selfie were automatically submitted to the Barangay Secretary for review.'
+              : 'Welcome to OneSitio — your email address is confirmed.'}
+          </span>
+        </div>
+      )}
+
       <VerificationNotice profile={profile} />
+      <AnnouncementsFeed limit={2} compact />
 
       <div className="row g-3 mb-4">
         <div className="col-md-4">

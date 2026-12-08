@@ -11,6 +11,7 @@ import { loadReportCounts } from '../../lib/useProject'
 import type { Project, ProjectStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
 import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits'
+import { ProjectsOverviewMap } from '../../components/ProjectMap'
 
 export default function Projects() {
   usePageTitle('Projects • OneSitio')
@@ -44,6 +45,10 @@ export default function Projects() {
         <button type="button" className="btn btn-ink" onClick={() => setCreating(true)}>
           <i className="bi bi-plus-lg"></i> New project
         </button>
+      </div>
+
+      <div className="mb-4">
+        <ProjectsOverviewMap projects={rows} linkBase="/staff/projects" height={300} />
       </div>
 
       <div className="panel">

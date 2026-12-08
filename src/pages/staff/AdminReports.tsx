@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
+import { useSettings } from '../../lib/settings'
 import { getAdminAlertEmail, isEmailJsConfigured, sendEmailNotification } from '../../lib/emailjs'
 import {
   PUROKS,
@@ -21,8 +22,10 @@ import {
   requestStatusMeta,
 } from '../../lib/format'
 import type {
+  BarangaySettings,
   DocumentRequest,
   DocumentType,
+  FaqItem,
   FundSummary,
   LedgerBlock,
   Payment,
@@ -35,7 +38,7 @@ import type {
 } from '../../lib/types'
 import { EmptyState, PageLoader, Pill } from '../../components/ui'
 
-type Tab = 'summary' | 'logs' | 'payments' | 'catalog'
+type Tab = 'summary' | 'logs' | 'payments' | 'catalog' | 'settings'
 type RangeKey = 'all' | 'today' | '7d' | '30d' | 'month' | 'year'
 type LogCategory = 'all' | 'request' | 'payment' | 'ledger' | 'verification' | 'dpwh' | 'report'
 
@@ -401,6 +404,7 @@ export default function AdminReports() {
         <button type="button" className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>Transaction logs ({filteredLogs.length})</button>
         <button type="button" className={tab === 'payments' ? 'active' : ''} onClick={() => setTab('payments')}>Payments ({filteredPayments.length})</button>
         <button type="button" className={tab === 'catalog' ? 'active' : ''} onClick={() => setTab('catalog')}>Document fees</button>
+        <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>Barangay settings &amp; FAQs</button>
       </div>
 
       {tab === 'summary' && (
@@ -646,6 +650,7 @@ export default function AdminReports() {
       )}
 
       {tab === 'catalog' && <DocumentCatalogManager docTypes={docTypes} onSaved={load} />}
+      {tab === 'settings' && <BarangaySettingsManager />}
     </>
   )
 }
@@ -752,6 +757,155 @@ function DocumentCatalogManager({ docTypes, onSaved }: { docTypes: DocumentType[
             })}
           </tbody>
         </table>
+      </div>
+    </div>
+  )
+}
+
+function BarangaySettingsManager() {
+  const { settings, dbReady, refresh } = useSettings()
+  const [form, setForm] = useState<BarangaySettings>(settings)
+  const [saving, setSaving] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+
+  const set = <K extends keyof BarangaySettings>(k: K, v: BarangaySettings[K]) => setForm((f) => ({ ...f, [k]: v }))
+
+  const updateFaq = (index: number, patch: Partial<FaqItem>) => {
+    setForm((f) => ({
+      ...f,
+      faqs: f.faqs.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+    }))
+  }
+
+  const addFaq = () => setForm((f) => ({ ...f, faqs: [...f.faqs, { q: '', a: '' }] }))
+  const removeFaq = (index: number) => setForm((f) => ({ ...f, faqs: f.faqs.filter((_, i) => i !== index) }))
+
+  const save = async () => {
+    setSaving(true)
+    setMsg('')
+    setErr('')
+    const cleanFaqs = form.faqs.map((x) => ({ q: x.q.trim(), a: x.a.trim() })).filter((x) => x.q && x.a)
+    const { error } = await supabase
+      .from('app_settings')
+      .update({
+        barangay_name: form.barangay_name.trim(),
+        hall_address: form.hall_address.trim(),
+        office_hours_label: form.office_hours_label.trim(),
+        open_hour: Math.max(0, Math.min(23, Number(form.open_hour) || 8)),
+        close_hour: Math.max(1, Math.min(24, Number(form.close_hour) || 17)),
+        contact_phone: form.contact_phone?.trim() || null,
+        contact_email: form.contact_email?.trim() || null,
+        captain_name: form.captain_name.trim(),
+        secretary_name: form.secretary_name.trim(),
+        treasurer_name: form.treasurer_name.trim(),
+        faqs: cleanFaqs,
+      })
+      .eq('id', 1)
+    setSaving(false)
+    if (error) {
+      setErr(errMsg(error))
+      return
+    }
+    setMsg('Settings saved and updated live across OneSitio.')
+    await refresh()
+  }
+
+  return (
+    <div className="d-grid gap-4">
+      {!dbReady && (
+        <div className="note note-warn">
+          <i className="bi bi-exclamation-triangle"></i>
+          <span>Run <code>supabase/community_and_settings.sql</code> in Supabase SQL Editor first to persist editable Barangay settings &amp; FAQs.</span>
+        </div>
+      )}
+
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Barangay Hall details &amp; signatories</h2>
+            <p className="small text-muted mb-0">Updates the public Home footer, live Open/Closed hall clock, pickup notices, and official signatories.</p>
+          </div>
+          <button type="button" className="btn btn-ink btn-sm" onClick={save} disabled={saving}>
+            {saving && <span className="spinner-border spinner-border-sm" aria-hidden="true"></span>} Save all settings
+          </button>
+        </div>
+
+        <div className="row g-3">
+          <div className="col-md-6">
+            <label className="form-label">Barangay council name</label>
+            <input className="form-control" value={form.barangay_name} onChange={(e) => set('barangay_name', e.target.value)} />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label">Barangay Hall address</label>
+            <input className="form-control" value={form.hall_address} onChange={(e) => set('hall_address', e.target.value)} />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label">Office hours label</label>
+            <input className="form-control" value={form.office_hours_label} onChange={(e) => set('office_hours_label', e.target.value)} />
+          </div>
+          <div className="col-6 col-md-3">
+            <label className="form-label">Opens at (hour 0–23)</label>
+            <input type="number" min={0} max={23} className="form-control" value={form.open_hour} onChange={(e) => set('open_hour', Number(e.target.value))} />
+          </div>
+          <div className="col-6 col-md-3">
+            <label className="form-label">Closes at (hour 1–24)</label>
+            <input type="number" min={1} max={24} className="form-control" value={form.close_hour} onChange={(e) => set('close_hour', Number(e.target.value))} />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label">Contact phone <span className="text-muted">(optional)</span></label>
+            <input className="form-control" value={form.contact_phone ?? ''} onChange={(e) => set('contact_phone', e.target.value)} placeholder="e.g. (044) 766-1234" />
+          </div>
+          <div className="col-md-6">
+            <label className="form-label">Contact email <span className="text-muted">(optional)</span></label>
+            <input type="email" className="form-control" value={form.contact_email ?? ''} onChange={(e) => set('contact_email', e.target.value)} placeholder="e.g. brgy.talampas@bustos.gov.ph" />
+          </div>
+          <div className="col-md-4">
+            <label className="form-label">Punong Barangay</label>
+            <input className="form-control" value={form.captain_name} onChange={(e) => set('captain_name', e.target.value)} />
+          </div>
+          <div className="col-md-4">
+            <label className="form-label">Barangay Secretary</label>
+            <input className="form-control" value={form.secretary_name} onChange={(e) => set('secretary_name', e.target.value)} />
+          </div>
+          <div className="col-md-4">
+            <label className="form-label">Barangay Treasurer</label>
+            <input className="form-control" value={form.treasurer_name} onChange={(e) => set('treasurer_name', e.target.value)} />
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <div>
+            <h2>Home page FAQs ({form.faqs.length})</h2>
+            <p className="small text-muted mb-0">Shown dynamically in the FAQ section on the Home page.</p>
+          </div>
+          <button type="button" className="btn btn-line btn-sm" onClick={addFaq}>
+            <i className="bi bi-plus-lg"></i> Add FAQ
+          </button>
+        </div>
+
+        <div className="d-grid gap-3">
+          {form.faqs.map((f, i) => (
+            <div key={i} className="p-3 rounded-3 border bg-light">
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <span className="small fw-semibold text-muted">FAQ #{i + 1}</span>
+                <button type="button" className="linkish small text-danger" onClick={() => removeFaq(i)}>Remove</button>
+              </div>
+              <input className="form-control form-control-sm mb-2" placeholder="Question" value={f.q} onChange={(e) => updateFaq(i, { q: e.target.value })} />
+              <textarea className="form-control form-control-sm" rows={2} placeholder="Answer" value={f.a} onChange={(e) => updateFaq(i, { a: e.target.value })} />
+            </div>
+          ))}
+        </div>
+
+        <div className="d-flex align-items-center gap-3 mt-4 pt-3 border-top">
+          <button type="button" className="btn btn-ink" onClick={save} disabled={saving}>
+            {saving && <span className="spinner-border spinner-border-sm" aria-hidden="true"></span>} Save all settings
+          </button>
+          {msg && <span className="small" style={{ color: 'var(--ok)' }}>{msg}</span>}
+          {err && <span className="field-error m-0">{err}</span>}
+        </div>
       </div>
     </div>
   )

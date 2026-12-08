@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
@@ -6,8 +6,9 @@ import { appTodayIso } from '../../lib/clock'
 import { errMsg } from '../../lib/format'
 import { ALL_REQUIREMENTS, isRequired, missingRequirements, verdictMeta } from '../../lib/projectChecklist'
 import { useProjectBundle } from '../../lib/useProject'
-import type { Verdict } from '../../lib/types'
+import type { ProjectReport, Verdict } from '../../lib/types'
 import ProjectFilesPanel from '../../components/ProjectFilesPanel'
+import { ProjectSiteMap } from '../../components/ProjectMap'
 import { ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
 import ReportsList from '../../components/ReportsList'
 import { EmptyState, PageLoader } from '../../components/ui'
@@ -25,7 +26,24 @@ export default function DpwhReview() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
+  const [geoReports, setGeoReports] = useState<ProjectReport[]>([])
   usePageTitle(`Review: ${data?.project?.title ?? 'Project'} • DPWH`)
+
+  useEffect(() => {
+    if (!id) return
+    let cancelled = false
+    supabase
+      .from('project_reports')
+      .select('*')
+      .eq('project_id', id)
+      .not('latitude', 'is', null)
+      .then(({ data: r }) => {
+        if (!cancelled) setGeoReports((r as ProjectReport[]) ?? [])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id])
 
   if (notFound) return <EmptyState icon="bi-cone-striped" title="Project not found" action={<Link to="/dpwh" className="btn btn-ink">Back</Link>} />
   if (!data?.project) return <PageLoader />
@@ -75,6 +93,7 @@ export default function DpwhReview() {
 
       <div className="row g-4">
         <div className="col-xl-8 d-flex flex-column gap-4">
+          <ProjectSiteMap project={p} files={data.files} reports={geoReports} height={360} />
           <ProjectFilesPanel
             project={p}
             files={data.files}
