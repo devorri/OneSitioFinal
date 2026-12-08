@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient'
+import { compressImage } from './imageOpt'
 import type { FileCategory, GeoSource, ProjectFile } from './types'
 
 export async function sha256OfFile(file: Blob) {
@@ -125,11 +126,22 @@ export interface UploadInput {
 }
 
 export async function uploadProjectFile(i: UploadInput) {
-  const sha = await sha256OfFile(i.file)
-  const ext = (i.file.name.split('.').pop() || (i.category === 'document' ? 'pdf' : 'jpg')).toLowerCase().slice(0, 5)
+  let uploadBlob: Blob = i.file
+  let ext = (i.file.name.split('.').pop() || (i.category === 'document' ? 'pdf' : 'jpg')).toLowerCase().slice(0, 5)
+  let contentType = i.file.type || (i.category === 'document' ? 'application/pdf' : 'image/jpeg')
+
+  if (i.category === 'photo') {
+    const opt = await compressImage(i.file, { maxSide: 1600, quality: 0.82 })
+    uploadBlob = opt.blob
+    ext = opt.ext
+    contentType = opt.mimeType
+  }
+
+  // Compute SHA-256 on the exact bytes uploaded so checkFileIntegrity() always matches
+  const sha = await sha256OfFile(uploadBlob)
   const path = `projects/${i.projectId}/${i.kind}-${Date.now()}.${ext}`
-  const { error: upErr } = await supabase.storage.from('project-files').upload(path, i.file, {
-    contentType: i.file.type || (i.category === 'document' ? 'application/pdf' : 'image/jpeg'),
+  const { error: upErr } = await supabase.storage.from('project-files').upload(path, uploadBlob, {
+    contentType,
   })
   if (upErr) throw upErr
   const url = supabase.storage.from('project-files').getPublicUrl(path).data.publicUrl
@@ -144,8 +156,8 @@ export async function uploadProjectFile(i: UploadInput) {
       file_path: path,
       file_url: url,
       file_name: i.file.name,
-      mime_type: i.file.type || null,
-      size_bytes: i.file.size,
+      mime_type: contentType,
+      size_bytes: uploadBlob.size,
       sha256: sha,
       caption: i.caption?.trim() || null,
       taken_at: i.takenAt ?? null,

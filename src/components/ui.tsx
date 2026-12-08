@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { formatOffset, useClock } from '../lib/clock'
 import { requestStatusMeta, verificationMeta } from '../lib/format'
 import type { PaymentStatus, RequestStatus, Verification } from '../lib/types'
 
@@ -131,36 +132,29 @@ function phParts(d: Date) {
   return { time, shortTime, date, shortDate, hallOpen }
 }
 
-function useNow(intervalMs = 1000) {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), intervalMs)
-    return () => clearInterval(id)
-  }, [intervalMs])
-  return now
-}
-
 /** variant "text": one plain line with time, date and Barangay Hall status. "chip": compact pill for headers. */
 export function LiveClock({ variant = 'chip', className = '' }: { variant?: 'chip' | 'text'; className?: string }) {
-  const now = useNow(1000)
+  const { now, isSimulated, offsetSeconds } = useClock()
   const p = phParts(now)
 
   if (variant === 'text') {
     return (
       <p className={`clock-text ${className}`}>
-        <i className="bi bi-clock"></i> {p.time} · {p.date}{' '}
+        <i className={`bi ${isSimulated ? 'bi-fast-forward-fill' : 'bi-clock'}`}></i> {p.time} · {p.date}{' '}
         <span className={`clock-text-hall ${p.hallOpen ? 'open' : 'closed'}`}>
           · {p.hallOpen ? 'Barangay Hall is open' : 'Barangay Hall is closed'}
         </span>
+        {isSimulated && <span className="sim-tag ms-2">SIM {formatOffset(offsetSeconds)}</span>}
       </p>
     )
   }
 
   return (
-    <span className={`clock-chip ${className}`} title={`${p.date} · ${p.time} (Philippine Standard Time)`}>
-      <i className="bi bi-clock"></i>
+    <span className={`clock-chip ${isSimulated ? 'is-sim' : ''} ${className}`} title={`${p.date} · ${p.time} (Philippine Standard Time)`}>
+      <i className={`bi ${isSimulated ? 'bi-fast-forward-fill' : 'bi-clock'}`}></i>
       <span className="clock-chip-date">{p.shortDate}</span>
       <span className="clock-chip-time">{p.shortTime}</span>
+      {isSimulated && <span className="sim-tag">{formatOffset(offsetSeconds)}</span>}
     </span>
   )
 }

@@ -1,4 +1,5 @@
-import type { Fund, LedgerType, PaymentMethod, Profile, ProjectStatus, RequestStatus, Verification } from './types'
+import { appNow } from './clock'
+import type { DocumentRequest, Fund, LedgerType, PaymentMethod, Profile, Project, ProjectStatus, RequestStatus, Verification } from './types'
 
 const pesoFmt = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', minimumFractionDigits: 2 })
 const pesoShort = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP', maximumFractionDigits: 0 })
@@ -26,13 +27,95 @@ export function initialsOf(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
 }
 
-export function ageFrom(iso: string | null | undefined) {
+export function ageFrom(iso: string | null | undefined, refDate?: Date) {
   if (!iso) return null
   const [y, m, d] = iso.split('-').map(Number)
-  const today = new Date()
+  const today = refDate ?? appNow()
   let age = today.getFullYear() - y
   if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age--
   return age
+}
+
+/** Human-readable relative time compared to `refDate` (defaults to simulated clock). */
+export function relativeTime(value: string | null | undefined, refDate?: Date): string {
+  if (!value) return '—'
+  const diffSec = Math.round(((refDate ?? appNow()).getTime() - new Date(value).getTime()) / 1000)
+  const future = diffSec < 0
+  const abs = Math.abs(diffSec)
+  if (abs < 45) return future ? 'in moments' : 'just now'
+  const mins = Math.floor(abs / 60)
+  if (mins < 60) return future ? `in ${mins}m` : `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return future ? `in ${hrs}h` : `${hrs}h ago`
+  const days = Math.floor(hrs / 24)
+  if (days < 30) return future ? `in ${days}d` : `${days}d ago`
+  const months = Math.floor(days / 30)
+  if (months < 12) return future ? `in ${months}mo` : `${months}mo ago`
+  const years = Math.floor(days / 365)
+  return future ? `in ${years}y` : `${years}y ago`
+}
+
+const EXPECTED_DAYS_BY_DOC: Record<string, number> = {
+  indigency: 1,
+  residency: 1,
+  clearance: 2,
+  business: 3,
+}
+
+/** Dynamic SLA / elapsed status for an active document request using the current (or simulated) clock. */
+export function requestSlaInfo(
+  r: Pick<DocumentRequest, 'document_type' | 'status' | 'payment_status' | 'created_at' | 'updated_at'>,
+  refDate?: Date,
+): { label: string; tone: Tone; overdue: boolean } | null {
+  if (['released', 'rejected', 'cancelled'].includes(r.status)) return null
+  const now = refDate ?? appNow()
+  const msDay = 86_400_000
+
+  if (r.status === 'ready') {
+    const waitingDays = Math.floor((now.getTime() - new Date(r.updated_at).getTime()) / msDay)
+    if (waitingDays >= 7) return { label: `Unclaimed ${waitingDays}d`, tone: 'amber', overdue: true }
+    if (waitingDays >= 1) return { label: `Ready ${waitingDays}d ago`, tone: 'green', overdue: false }
+    return { label: 'Ready today', tone: 'green', overdue: false }
+  }
+
+  if (r.status === 'approved' && r.payment_status === 'unpaid') {
+    const unpaidDays = Math.floor((now.getTime() - new Date(r.updated_at).getTime()) / msDay)
+    if (unpaidDays >= 3) return { label: `Payment pending ${unpaidDays}d`, tone: 'amber', overdue: true }
+    return null
+  }
+
+  const slaDays = EXPECTED_DAYS_BY_DOC[r.document_type] ?? 2
+  const elapsedDays = (now.getTime() - new Date(r.created_at).getTime()) / msDay
+  if (elapsedDays < 0) return { label: 'Scheduled', tone: 'gray', overdue: false }
+  if (elapsedDays > slaDays) {
+    const over = Math.max(1, Math.floor(elapsedDays - slaDays))
+    return { label: `Overdue by ${over}d`, tone: 'red', overdue: true }
+  }
+  const rem = Math.ceil(slaDays - elapsedDays)
+  return { label: rem <= 1 ? 'Due within 24h' : `${rem}d left in SLA`, tone: 'blue', overdue: false }
+}
+
+/** Dynamic schedule status for a project compared to the current (or simulated) date. */
+export function projectScheduleInfo(
+  p: Pick<Project, 'status' | 'start_date' | 'end_date' | 'progress'>,
+  refDate?: Date,
+): { label: string; tone: Tone } | null {
+  const now = refDate ?? appNow()
+  const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const msDay = 86_400_000
+
+  if (p.status !== 'completed' && p.end_date) {
+    const endMs = new Date(p.end_date + 'T00:00:00').getTime()
+    const diff = Math.floor((todayMs - endMs) / msDay)
+    if (diff > 0) return { label: `Past target by ${diff}d`, tone: 'red' }
+    if (diff >= -14 && p.status === 'ongoing') return { label: `Due in ${Math.abs(diff)}d`, tone: 'amber' }
+  }
+  if (p.status === 'proposed' && p.start_date) {
+    const startMs = new Date(p.start_date + 'T00:00:00').getTime()
+    const diff = Math.floor((todayMs - startMs) / msDay)
+    if (diff > 0) return { label: `Start delayed ${diff}d`, tone: 'amber' }
+  }
+  return null
 }
 
 type Tone = 'gray' | 'blue' | 'amber' | 'green' | 'red' | 'violet'

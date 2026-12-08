@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
-import { errMsg, fmtDate, fmtDateTime, formatAddress, methodLabel, peso, requestStatusMeta } from '../../lib/format'
+import { useClock } from '../../lib/clock'
+import { errMsg, fmtDate, fmtDateTime, formatAddress, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
+import { sendEmailNotification } from '../../lib/emailjs'
 import type { DocumentRequest, Payment, RequestEvent, RequestStatus } from '../../lib/types'
-import { EmptyState, Modal, PageLoader, PaymentPill, RequestStatusPill } from '../../components/ui'
+import { EmptyState, Modal, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
 import RequestStepper from '../../components/RequestStepper'
 
 const FILTERS = {
@@ -20,9 +22,10 @@ const SELECT = '*, document_types(name), profiles(first_name,last_name,resident_
 
 export default function Requests() {
   usePageTitle('Document requests • OneSitio')
+  const { now } = useClock()
   const [params, setParams] = useSearchParams()
   const [rows, setRows] = useState<DocumentRequest[] | null>(null)
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(params.get('q') ?? '')
   const [reload, setReload] = useState(0)
 
   const filterParam = params.get('filter')
@@ -92,19 +95,30 @@ export default function Requests() {
             <table className="data-table">
               <thead><tr><th>Reference</th><th>Document</th><th>Resident / for</th><th>Filed</th><th>Payment</th><th className="text-end">Status</th></tr></thead>
               <tbody>
-                {shown.map((r) => (
-                  <tr key={r.id} className="clickable" onClick={() => setParam('open', r.id)}>
-                    <td className="mono">{r.reference_code}</td>
-                    <td className="fw-medium">{r.document_types?.name}</td>
-                    <td className="small">
-                      {r.profiles ? `${r.profiles.first_name} ${r.profiles.last_name}` : '—'}
-                      {r.household_member_id && <div className="text-muted">for {r.beneficiary_name}</div>}
-                    </td>
-                    <td className="small text-muted">{fmtDate(r.created_at)}</td>
-                    <td className="small">{Number(r.fee) === 0 ? 'Free' : peso(r.fee)} <PaymentPill status={r.payment_status} fee={Number(r.fee)} /></td>
-                    <td className="text-end"><RequestStatusPill status={r.status} /></td>
-                  </tr>
-                ))}
+                {shown.map((r) => {
+                  const sla = requestSlaInfo(r, now)
+                  return (
+                    <tr key={r.id} className="clickable" onClick={() => setParam('open', r.id)}>
+                      <td className="mono">{r.reference_code}</td>
+                      <td className="fw-medium">{r.document_types?.name}</td>
+                      <td className="small">
+                        {r.profiles ? `${r.profiles.first_name} ${r.profiles.last_name}` : '—'}
+                        {r.household_member_id && <div className="text-muted">for {r.beneficiary_name}</div>}
+                      </td>
+                      <td className="small text-muted">
+                        <div>{fmtDate(r.created_at)}</div>
+                        <div>{relativeTime(r.created_at, now)}</div>
+                      </td>
+                      <td className="small">{Number(r.fee) === 0 ? 'Free' : peso(r.fee)} <PaymentPill status={r.payment_status} fee={Number(r.fee)} /></td>
+                      <td className="text-end">
+                        <div className="d-inline-flex flex-wrap justify-content-end gap-1">
+                          {sla && <Pill tone={sla.tone}>{sla.label}</Pill>}
+                          <RequestStatusPill status={r.status} />
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -124,6 +138,7 @@ export default function Requests() {
 }
 
 function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+  const { now } = useClock()
   const [req, setReq] = useState<DocumentRequest | null | undefined>(undefined)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [payment, setPayment] = useState<Payment | null>(null)
@@ -159,6 +174,54 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
     const { error: e } = await supabase.from('document_requests').update({ status, staff_note: note.trim() || null }).eq('id', id)
     setBusy(false)
     if (e) return setError(errMsg(e))
+    if (req?.profiles?.email) {
+      const docName = req.document_types?.name ?? 'Barangay document'
+      const recipientName = `${req.profiles.first_name} ${req.profiles.last_name}`.trim() || req.profiles.email
+      const noteSuffix = note.trim() ? ` Staff note: ${note.trim()}` : ''
+      const copy: Partial<Record<RequestStatus, { subject: string; title: string; message: string }>> = {
+        under_review: {
+          subject: `[OneSitio] ${req.reference_code} is Under Review`,
+          title: `${docName} is now under review`,
+          message: `Barangay staff started reviewing your ${docName} request for ${req.beneficiary_name}.${noteSuffix}`,
+        },
+        approved: {
+          subject: `[OneSitio] ${req.reference_code} Approved${req.payment_status === 'unpaid' && Number(req.fee) > 0 ? ' — Payment Needed' : ''}`,
+          title: `${docName} approved`,
+          message:
+            req.payment_status === 'unpaid' && Number(req.fee) > 0
+              ? `Your ${docName} request has been approved! Please pay ${peso(req.fee)} online via QR Ph / e-wallet in OneSitio or in cash at the Barangay Hall.${noteSuffix}`
+              : `Your ${docName} request has been approved and is now being prepared.${noteSuffix}`,
+        },
+        ready: {
+          subject: `[OneSitio] ${req.reference_code} is Ready for Pickup!`,
+          title: `${docName} is ready for pickup`,
+          message: `Your ${docName} is ready! Please claim it at Barangay Talampas Hall (Mon–Fri, 8:00 AM – 5:00 PM) and bring a valid ID along with reference code ${req.reference_code}.${noteSuffix}`,
+        },
+        released: {
+          subject: `[OneSitio] ${req.reference_code} Released`,
+          title: `${docName} has been released`,
+          message: `Your ${docName} request (${req.reference_code}) has been marked as released. Thank you for using OneSitio!${noteSuffix}`,
+        },
+        rejected: {
+          subject: `[OneSitio] ${req.reference_code} Rejected`,
+          title: `${docName} request could not be approved`,
+          message: `Your ${docName} request was rejected.${noteSuffix || ' Please check your request details in OneSitio.'}`,
+        },
+      }
+      const c = copy[status]
+      if (c) {
+        void sendEmailNotification({
+          toEmail: req.profiles.email,
+          toName: recipientName,
+          subject: c.subject,
+          title: c.title,
+          message: c.message,
+          referenceCode: req.reference_code,
+          status: requestStatusMeta[status].label,
+          actionPath: `/app/requests/${req.id}`,
+        })
+      }
+    }
     setNote('')
     await load()
     onChanged()
@@ -168,9 +231,23 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
     if (!window.confirm('Record a cash payment received at the Barangay Hall?')) return
     setBusy(true)
     setError('')
-    const { error: e } = await supabase.rpc('record_cash_payment', { p_request_id: id })
+    const { data: receiptRef, error: e } = await supabase.rpc('record_cash_payment', { p_request_id: id })
     setBusy(false)
     if (e) return setError(errMsg(e))
+    if (req?.profiles?.email) {
+      const docName = req.document_types?.name ?? 'Barangay document'
+      const recipientName = `${req.profiles.first_name} ${req.profiles.last_name}`.trim() || req.profiles.email
+      void sendEmailNotification({
+        toEmail: req.profiles.email,
+        toName: recipientName,
+        subject: `[OneSitio] Cash Payment Receipt · ${req.reference_code}`,
+        title: 'Cash payment recorded',
+        message: `We recorded your cash payment of ${peso(req.fee)} at Barangay Talampas Hall for ${docName}. Receipt reference: ${String(receiptRef ?? req.reference_code)}.`,
+        referenceCode: String(receiptRef ?? req.reference_code),
+        status: 'Paid (Cash)',
+        actionPath: `/app/requests/${req.id}`,
+      })
+    }
     await load()
     onChanged()
   }
@@ -231,7 +308,7 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
               {events.map((ev) => (
                 <li key={ev.id}>
                   <div className="t-title">{requestStatusMeta[ev.status].label}{ev.note ? ` — ${ev.note}` : ''}</div>
-                  <div className="t-meta">{fmtDateTime(ev.created_at)}</div>
+                  <div className="t-meta">{fmtDateTime(ev.created_at)} · {relativeTime(ev.created_at, now)}</div>
                 </li>
               ))}
             </ul>

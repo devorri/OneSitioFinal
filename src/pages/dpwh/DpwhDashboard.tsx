@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
 import { useAuth } from '../../auth/context'
-import { fmtDateTime, peso, projectStatusMeta } from '../../lib/format'
+import { useClock } from '../../lib/clock'
+import { fmtDateTime, peso, projectScheduleInfo, projectStatusMeta } from '../../lib/format'
 import { loadReportCounts } from '../../lib/useProject'
 import type { Project, ProjectVerification } from '../../lib/types'
 import { EmptyState, Pill, SkeletonRows, SkeletonStats } from '../../components/ui'
@@ -14,6 +15,7 @@ type Filter = 'queue' | ProjectVerification | 'all'
 export default function DpwhDashboard() {
   usePageTitle('DPWH verification • OneSitio')
   const { profile } = useAuth()
+  const { now } = useClock()
   const navigate = useNavigate()
   const [rows, setRows] = useState<Project[] | null>(null)
   const [counts, setCounts] = useState<Map<string, { open: number; total: number }>>(new Map())
@@ -92,6 +94,7 @@ export default function DpwhDashboard() {
                 {shown === null && <SkeletonRows rows={5} cols={6} />}
                 {shown?.map((p) => {
                   const c = counts.get(p.id)
+                  const sched = projectScheduleInfo(p, now)
                   return (
                     <tr key={p.id} className="clickable" onClick={() => navigate(`/dpwh/projects/${p.id}`)}>
                       <td>
@@ -104,6 +107,7 @@ export default function DpwhDashboard() {
                       <td>
                         <div className="d-flex flex-column align-items-start gap-1">
                           <VerificationBadge status={p.verification_status} />
+                          {sched && <Pill tone={sched.tone}>{sched.label}</Pill>}
                           {c && <ReportCountChip open={c.open} total={c.total} />}
                         </div>
                       </td>

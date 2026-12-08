@@ -13,6 +13,8 @@ export default function Avatar({ url, name, size = 36 }: { url?: string | null; 
         alt=""
         className="avatar avatar-img"
         style={style}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setFailedUrl(url)}
       />

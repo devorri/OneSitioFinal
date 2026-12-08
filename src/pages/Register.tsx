@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
 import { useAuth } from '../auth/context'
+import { appTodayIso, useClock } from '../lib/clock'
 import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, formatAddress, houseNoError } from '../lib/format'
 import { addressToForm } from '../lib/idParser'
 import type { OcrResult } from '../lib/ocr'
 import { extOf, uploadResidentFile } from '../lib/storage'
+import { sendAdminEmail, sendEmailNotification } from '../lib/emailjs'
 import IdScanner from '../components/IdScanner'
 import SelfieCapture from '../components/SelfieCapture'
 import SocialButtons from '../components/SocialButtons'
@@ -49,6 +51,7 @@ type Done = null | 'submitted' | 'confirm-email' | 'upload-failed'
 export default function Register() {
   usePageTitle('Register • OneSitio')
   const { refreshProfile, profile } = useAuth()
+  const { now } = useClock()
 
   const [step, setStep] = useState(0)
   const [form, setForm] = useState<Form>(EMPTY)
@@ -76,7 +79,7 @@ export default function Register() {
       })
     }
   }
-  const age = ageFrom(form.birth_date)
+  const age = ageFrom(form.birth_date, now)
 
   /** Fill the form from the ID. Never overwrites something the user typed themselves. */
   const applyScan = (r: OcrResult) => {
@@ -89,6 +92,7 @@ export default function Register() {
       suffix: p.suffix,
       birth_date: p.birthDate,
       id_number: p.idNumber,
+      id_type: p.idType && ID_TYPES.includes(p.idType) ? p.idType : '',
       street_address: addr.houseNo,
       purok: addr.purok,
     }
@@ -189,6 +193,23 @@ export default function Register() {
           .update({ id_image_path: idPath, selfie_path: selfiePath, verification_status: 'pending' })
           .eq('id', uid)
         if (upErr) throw upErr
+        const full = [form.first_name.trim(), form.last_name.trim()].filter(Boolean).join(' ')
+        void sendEmailNotification({
+          toEmail: form.email.trim(),
+          toName: full || 'Resident',
+          subject: '[OneSitio] Registration & ID Received',
+          title: 'Your ID is under review',
+          message: 'Thank you for registering with OneSitio. The Barangay Secretary will verify your ID and selfie shortly so you can start requesting barangay documents.',
+          status: 'Pending review',
+          actionPath: '/app/profile',
+        })
+        void sendAdminEmail({
+          subject: `[OneSitio] New ID Verification: ${full || form.email.trim()}`,
+          title: 'New resident ID submitted',
+          message: `${full || form.email.trim()} (${form.purok}) registered and uploaded a ${form.id_type} and selfie for verification.`,
+          status: 'Pending review',
+          actionPath: '/staff/residents',
+        })
         await refreshProfile()
         setDone('submitted')
       } catch {
@@ -240,7 +261,7 @@ export default function Register() {
 
   return (
     <div className="container py-5" style={{ maxWidth: 860 }}>
-      {!consentAt && <ConsentGate onAccept={() => setConsentAt(new Date().toISOString())} />}
+      {!consentAt && <ConsentGate onAccept={() => setConsentAt(now.toISOString())} />}
       {reviewConsent && <ConsentGate review onClose={() => setReviewConsent(false)} />}
 
       <div className="mb-4">
@@ -327,7 +348,7 @@ export default function Register() {
 
             <div className="col-md-4">
               <label className="form-label">Birth date {tag('birth_date')}</label>
-              <input type="date" className={`form-control ${form.birth_date ? '' : 'is-empty'}`} value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+              <input type="date" className={`form-control ${form.birth_date ? '' : 'is-empty'}`} value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} max={appTodayIso()} />
               {err('birth_date') ||
                 (age !== null && (
                   <div className="age-chip" style={{ color: age >= 15 ? 'var(--ok)' : 'var(--bad)' }}>

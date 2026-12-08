@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
-import { homeFor, useAuth } from '../auth/context'
+import { homeFor, STAFF_ROLES, useAuth } from '../auth/context'
+import { useClock } from '../lib/clock'
 import { forgetAccount, getRecentAccounts, rememberAccount, type RecentAccount } from '../lib/recent'
 import { fullName } from '../lib/format'
 import SocialButtons from '../components/SocialButtons'
@@ -53,6 +54,7 @@ const text = {
     done: 'Tapos na',
     residentSub: 'Residente',
     staffSub: 'Barangay Staff',
+    dpwhSub: 'DPWH Verifier',
     useAnother: 'Gumamit ng ibang account',
     back: 'Bumalik',
     email: 'Email',
@@ -100,6 +102,7 @@ const text = {
     done: 'Done',
     residentSub: 'Resident',
     staffSub: 'Barangay Staff',
+    dpwhSub: 'DPWH Verifier',
     useAnother: 'Use another account',
     back: 'Back',
     email: 'Email',
@@ -155,6 +158,7 @@ export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
   const { session, profile, loading } = useAuth()
+  const { now } = useClock()
   const passwordRef = useRef<HTMLInputElement>(null)
 
   const [lang, setLang] = useState<Lang>(loadLang)
@@ -221,9 +225,9 @@ export default function Login() {
       return
     }
     const { data: prof } = await supabase.from('profiles').select('first_name,last_name,role,avatar_url').eq('id', data.user.id).maybeSingle()
-    const staff = !!prof && prof.role !== 'resident'
+    const staff = !!prof && (STAFF_ROLES as readonly string[]).includes(prof.role)
     const home = homeFor(prof?.role)
-    rememberAccount({ email: email.trim(), name: prof ? fullName(prof) || email.trim() : email.trim(), staff, avatar: prof?.avatar_url ?? null })
+    rememberAccount({ email: email.trim(), name: prof ? fullName(prof) || email.trim() : email.trim(), staff, role: prof?.role ?? null, avatar: prof?.avatar_url ?? null })
     navigate(from ?? home, { replace: true })
   }
 
@@ -255,7 +259,7 @@ export default function Login() {
               <PhStar className="os-star os-star-1" />
               <PhStar className="os-star os-star-2" />
               <PhStar className="os-star os-star-3" />
-              <img src="/images/login-hero.webp" alt="" className="os-hero-img" />
+              <img src="/images/login-hero.webp" alt="" className="os-hero-img" decoding="async" fetchPriority="high" />
             </div>
           </div>
 
@@ -295,7 +299,7 @@ export default function Login() {
                         <span className="os-profile-avatar-wrap"><Avatar url={a.avatar} name={a.name} size={60} /></span>
                         <span className="os-profile-text">
                           <span className="os-profile-name">{a.name}</span>
-                          <span className="os-profile-sub">{a.staff ? t.staffSub : t.residentSub} · {a.email}</span>
+                          <span className="os-profile-sub">{a.role === 'dpwh' ? t.dpwhSub : a.staff ? t.staffSub : t.residentSub} · {a.email}</span>
                         </span>
                         <i className={`bi ${editing ? 'bi-x-circle-fill text-danger' : 'bi-chevron-right'} os-profile-chevron`}></i>
                       </button>
@@ -405,7 +409,7 @@ export default function Login() {
           ))}
         </div>
         <div className="os-footer-copy">
-          <PhSun className="os-footer-sun" /> OneSitio &copy; 2026 &bull; Sangguniang Barangay ng Talampas, Bustos, Bulacan
+          <PhSun className="os-footer-sun" /> OneSitio &copy; {now.getFullYear()} &bull; Sangguniang Barangay ng Talampas, Bustos, Bulacan
         </div>
       </footer>
     </div>

@@ -1,10 +1,25 @@
 import { supabase } from '../supabaseClient'
+import { compressImage } from './imageOpt'
 
 export async function uploadResidentFile(userId: string, kind: 'id' | 'selfie', file: Blob, ext: string) {
-  const path = `${userId}/${kind}-${Date.now()}.${ext}`
-  const { error } = await supabase.storage.from('resident-docs').upload(path, file, {
+  let uploadBlob: Blob = file
+  let uploadExt = ext
+  let contentType = file.type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg')
+
+  if (ext !== 'pdf' && (!file.type || file.type.startsWith('image/'))) {
+    const opt = await compressImage(file, {
+      maxSide: kind === 'selfie' ? 960 : 1600,
+      quality: kind === 'selfie' ? 0.82 : 0.84,
+    })
+    uploadBlob = opt.blob
+    uploadExt = opt.ext
+    contentType = opt.mimeType
+  }
+
+  const path = `${userId}/${kind}-${Date.now()}.${uploadExt}`
+  const { error } = await supabase.storage.from('resident-docs').upload(path, uploadBlob, {
     upsert: true,
-    contentType: file.type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
+    contentType,
   })
   if (error) throw error
   return path

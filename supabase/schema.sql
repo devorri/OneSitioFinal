@@ -88,10 +88,13 @@ create table if not exists public.profiles (
 -- profile photo (added later — safe on existing databases)
 alter table public.profiles add column if not exists avatar_url text;
 
--- helper: is the current user barangay staff?
+-- helper: is the current user barangay staff? (excludes resident and dpwh)
 create or replace function public.is_staff()
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.profiles where id = auth.uid() and role <> 'resident');
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role::text in ('secretary', 'treasurer', 'captain', 'admin')
+  );
 $$;
 
 create or replace function public.is_admin()
@@ -733,6 +736,11 @@ drop policy if exists "project-images: staff write" on storage.objects;
 create policy "project-images: staff write" on storage.objects
   for insert to authenticated
   with check (bucket_id = 'project-images' and public.is_staff());
+
+drop policy if exists "project-images: staff update" on storage.objects;
+create policy "project-images: staff update" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'project-images' and public.is_staff());
 
 -- ---------------------------------------------------------------------
 -- SEED DATA (only when empty)

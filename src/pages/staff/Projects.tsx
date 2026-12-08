@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
-import { errMsg, fmtDate, peso, projectStatusMeta } from '../../lib/format'
+import { useClock } from '../../lib/clock'
+import { errMsg, fmtDate, peso, projectScheduleInfo, projectStatusMeta } from '../../lib/format'
+import { compressImage } from '../../lib/imageOpt'
 import { FUND_SOURCES, PROCUREMENT_MODES } from '../../lib/projectChecklist'
 import { currentPosition } from '../../lib/projectFiles'
 import { loadReportCounts } from '../../lib/useProject'
@@ -12,6 +14,7 @@ import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits
 
 export default function Projects() {
   usePageTitle('Projects • OneSitio')
+  const { now } = useClock()
   const navigate = useNavigate()
   const [rows, setRows] = useState<Project[] | null>(null)
   const [counts, setCounts] = useState<Map<string, { open: number; total: number }>>(new Map())
@@ -53,6 +56,7 @@ export default function Projects() {
               <tbody>
                 {rows.map((p) => {
                   const c = counts.get(p.id)
+                  const sched = projectScheduleInfo(p, now)
                   return (
                     <tr key={p.id} className="clickable" onClick={() => navigate(`/staff/projects/${p.id}`)}>
                       <td>
@@ -68,6 +72,7 @@ export default function Projects() {
                       <td>
                         <div className="d-flex flex-column align-items-start gap-1">
                           <VerificationBadge status={p.verification_status} />
+                          {sched && <Pill tone={sched.tone}>{sched.label}</Pill>}
                           {c && <ReportCountChip open={c.open} total={c.total} />}
                         </div>
                       </td>
@@ -144,8 +149,13 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
     try {
       let imageUrl = f.image_url.trim() || null
       if (image) {
-        const path = `projects/${Date.now()}-${image.name.replace(/[^a-z0-9.]+/gi, '-')}`
-        const { error: upErr } = await supabase.storage.from('project-images').upload(path, image, { upsert: true })
+        const opt = await compressImage(image, { maxSide: 1200, quality: 0.8 })
+        const safeBase = image.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/gi, '-').slice(0, 40)
+        const path = `projects/${Date.now()}-${safeBase || 'cover'}.${opt.ext}`
+        const { error: upErr } = await supabase.storage.from('project-images').upload(path, opt.blob, {
+          upsert: true,
+          contentType: opt.mimeType,
+        })
         if (upErr) throw upErr
         imageUrl = supabase.storage.from('project-images').getPublicUrl(path).data.publicUrl
       }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
+import { appTodayIso } from '../../lib/clock'
 import { errMsg } from '../../lib/format'
 import { ALL_REQUIREMENTS, isRequired, missingRequirements, verdictMeta } from '../../lib/projectChecklist'
 import { useProjectBundle } from '../../lib/useProject'
@@ -11,7 +12,7 @@ import { ProjectSummary, VerificationHistory } from '../../components/ProjectSum
 import ReportsList from '../../components/ReportsList'
 import { EmptyState, PageLoader } from '../../components/ui'
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => appTodayIso()
 
 export default function DpwhReview() {
   const { id } = useParams()

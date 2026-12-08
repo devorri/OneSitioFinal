@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import { homeFor, useAuth } from '../auth/context'
+import { homeFor, STAFF_ROLES, useAuth } from '../auth/context'
 import { rememberAccount } from '../lib/recent'
 import { fullName } from '../lib/format'
 import { PageLoader } from '../components/ui'
@@ -20,7 +20,13 @@ export default function AuthCallback() {
 
   useEffect(() => {
     if (session && profile?.email) {
-      rememberAccount({ email: profile.email, name: fullName(profile) || profile.email, staff: profile.role !== 'resident', avatar: profile.avatar_url })
+      rememberAccount({
+        email: profile.email,
+        name: fullName(profile) || profile.email,
+        staff: (STAFF_ROLES as readonly string[]).includes(profile.role),
+        role: profile.role,
+        avatar: profile.avatar_url,
+      })
     }
   }, [session, profile])
 

@@ -3,20 +3,22 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
-import { fmtDate, formatAddress, fullName, peso } from '../../lib/format'
+import { useClock } from '../../lib/clock'
+import { fmtDate, formatAddress, fullName, peso, requestSlaInfo } from '../../lib/format'
 import type { DocumentRequest } from '../../lib/types'
-import { EmptyState, PageLoader, PaymentPill, RequestStatusPill, VerificationPill } from '../../components/ui'
+import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill, VerificationPill } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
 import Avatar from '../../components/Avatar'
 
-function greeting() {
-  const h = new Date().getHours()
+function greeting(d: Date) {
+  const h = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', hourCycle: 'h23' }).format(d))
   return h < 12 ? 'Magandang umaga' : h < 18 ? 'Magandang hapon' : 'Magandang gabi'
 }
 
 export default function Dashboard() {
   usePageTitle('Overview • OneSitio')
   const { profile } = useAuth()
+  const { now } = useClock()
   const navigate = useNavigate()
   const [requests, setRequests] = useState<DocumentRequest[] | null>(null)
 
@@ -46,7 +48,7 @@ export default function Dashboard() {
     <>
       <div className="page-head">
         <div>
-          <h1>{greeting()}, {profile.first_name}!</h1>
+          <h1>{greeting(now)}, {profile.first_name}!</h1>
           <p className="page-sub">Narito ang lahat ng request mo sa Barangay Talampas.</p>
         </div>
         <Link to="/app/request" className="btn btn-ink"><i className="bi bi-plus-lg"></i> Request a document</Link>
@@ -99,19 +101,27 @@ export default function Dashboard() {
                     <tr><th>Document</th><th>Filed</th><th>Fee</th><th className="text-end">Status</th></tr>
                   </thead>
                   <tbody>
-                    {requests.slice(0, 6).map((r) => (
-                      <tr key={r.id} className="clickable" onClick={() => navigate(`/app/requests/${r.id}`)}>
-                        <td>
-                          <div className="fw-medium">{r.document_types?.name}</div>
-                          <div className="small text-muted"><span className="mono">{r.reference_code}</span> · {r.beneficiary_name}</div>
-                        </td>
-                        <td className="small text-muted">{fmtDate(r.created_at)}</td>
-                        <td className="small">
-                          {Number(r.fee) === 0 ? 'Free' : peso(r.fee)} <span className="ms-1"><PaymentPill status={r.payment_status} fee={Number(r.fee)} /></span>
-                        </td>
-                        <td className="text-end"><RequestStatusPill status={r.status} /></td>
-                      </tr>
-                    ))}
+                    {requests.slice(0, 6).map((r) => {
+                      const sla = requestSlaInfo(r, now)
+                      return (
+                        <tr key={r.id} className="clickable" onClick={() => navigate(`/app/requests/${r.id}`)}>
+                          <td>
+                            <div className="fw-medium">{r.document_types?.name}</div>
+                            <div className="small text-muted"><span className="mono">{r.reference_code}</span> · {r.beneficiary_name}</div>
+                          </td>
+                          <td className="small text-muted">{fmtDate(r.created_at)}</td>
+                          <td className="small">
+                            {Number(r.fee) === 0 ? 'Free' : peso(r.fee)} <span className="ms-1"><PaymentPill status={r.payment_status} fee={Number(r.fee)} /></span>
+                          </td>
+                          <td className="text-end">
+                            <div className="d-inline-flex flex-wrap justify-content-end gap-1">
+                              {sla?.overdue && <Pill tone={sla.tone}>{sla.label}</Pill>}
+                              <RequestStatusPill status={r.status} />
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

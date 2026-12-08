@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { FULL_CROP, loadBitmap, renderRotated, scanId, type CropRect, type OcrResult } from '../lib/ocr'
+import { FULL_CROP, loadBitmap, renderRotated, scanId, scanIdWithAi, type CropRect, type OcrResult } from '../lib/ocr'
 import { ageFrom, errMsg, fmtDate } from '../lib/format'
 
 interface Props {
@@ -18,6 +18,7 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
   const [crop, setCrop] = useState<CropRect>(FULL_CROP)
   const [adjusting, setAdjusting] = useState(false)
   const [scanning, setScanning] = useState(false)
+  const [aiScanning, setAiScanning] = useState(false)
   const [progress, setProgress] = useState(0)
   const [label, setLabel] = useState('')
   const [error, setError] = useState('')
@@ -59,6 +60,24 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
       setError('Couldn’t read this photo: ' + errMsg(e))
     } finally {
       setScanning(false)
+    }
+  }
+
+  const scanAi = async () => {
+    if (!file) return
+    setAiScanning(true)
+    setError('')
+    try {
+      const r = await scanIdWithAi(file)
+      setResult(r)
+      setRotation(0)
+      setCrop(FULL_CROP)
+      setAdjusting(false)
+      onScanned(r)
+    } catch (e) {
+      setError('AI Smart Read unavailable: ' + errMsg(e))
+    } finally {
+      setAiScanning(false)
     }
   }
 
@@ -122,13 +141,14 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
   const age = ageFrom(p?.birthDate)
   const rows: [string, string | null][] = p
     ? [
+        ['ID type', p.idType || null],
         ['Name', [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(' ') || null],
         ['Birth date', p.birthDate ? `${fmtDate(p.birthDate)}${age !== null ? ` · ${age} years old` : ''}` : null],
         ['ID number', p.idNumber || null],
         ['Address', p.address || null],
       ]
     : []
-  const weak = !!p && rows.filter(([, v]) => v).length < 3
+  const weak = !!p && rows.slice(1).filter(([, v]) => v).length < 3
 
   return (
     <div>
@@ -182,9 +202,15 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
               </div>
             ) : (
               result && !scanning && (
-                <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setAdjusting(true)}>
-                  <i className="bi bi-crop"></i> Adjust photo
-                </button>
+                <div className="d-flex flex-wrap gap-2 mt-2">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdjusting(true)} disabled={aiScanning}>
+                    <i className="bi bi-crop"></i> Adjust photo
+                  </button>
+                  <button type="button" className="btn btn-line btn-sm" onClick={scanAi} disabled={aiScanning}>
+                    {aiScanning ? <span className="spinner-border spinner-border-sm" aria-hidden="true"></span> : <i className="bi bi-stars"></i>}
+                    {aiScanning ? 'Reading with AI…' : 'AI Smart Read'}
+                  </button>
+                </div>
               )
             )}
           </div>
@@ -200,7 +226,10 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
 
             {!scanning && p && (
               <>
-                <div className="fw-medium mb-2">Read from your ID</div>
+                <div className="fw-medium mb-2 d-flex align-items-center gap-2">
+                  <span>Read from your ID</span>
+                  {result?.engine === 'gemini' && <span className="from-id ms-0"><i className="bi bi-stars me-1"></i>AI Vision</span>}
+                </div>
                 <ul className="scan-results">
                   {rows.map(([k, v]) => (
                     <li key={k}>

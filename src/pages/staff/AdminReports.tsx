@@ -1,0 +1,758 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { supabase } from '../../supabaseClient'
+import { useAuth } from '../../auth/context'
+import { usePageTitle } from '../../usePageTitle'
+import { useClock } from '../../lib/clock'
+import { getAdminAlertEmail, isEmailJsConfigured, sendEmailNotification } from '../../lib/emailjs'
+import {
+  PUROKS,
+  errMsg,
+  fmtDateTime,
+  fullName,
+  fundLabel,
+  ledgerTypeLabel,
+  methodLabel,
+  normalizePurok,
+  peso,
+  pesoRound,
+  relativeTime,
+  requestSlaInfo,
+  requestStatusMeta,
+} from '../../lib/format'
+import type {
+  DocumentRequest,
+  DocumentType,
+  FundSummary,
+  LedgerBlock,
+  Payment,
+  PaymentMethod,
+  Profile,
+  Project,
+  ProjectReport,
+  ProjectVerificationRow,
+  RequestEvent,
+} from '../../lib/types'
+import { EmptyState, PageLoader, Pill } from '../../components/ui'
+
+type Tab = 'summary' | 'logs' | 'payments' | 'catalog'
+type RangeKey = 'all' | 'today' | '7d' | '30d' | 'month' | 'year'
+type LogCategory = 'all' | 'request' | 'payment' | 'ledger' | 'verification' | 'dpwh' | 'report'
+
+interface AuditEntry {
+  id: string
+  at: string
+  category: Exclude<LogCategory, 'all'>
+  tone: 'blue' | 'green' | 'amber' | 'red' | 'gray' | 'violet'
+  title: string
+  detail: string
+  actor: string
+  reference: string
+  amount: number | null
+  link: string | null
+}
+
+function csvEscape(v: unknown): string {
+  const s = String(v ?? '')
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
+  const lines = [headers.map(csvEscape).join(','), ...rows.map((r) => r.map(csvEscape).join(','))]
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function inRange(iso: string | null | undefined, range: RangeKey, now: Date): boolean {
+  if (!iso || range === 'all') return true
+  const t = new Date(iso).getTime()
+  const nowMs = now.getTime()
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  if (range === 'today') return t >= startOfToday && t <= nowMs + 86_400_000
+  if (range === '7d') return t >= nowMs - 7 * 86_400_000
+  if (range === '30d') return t >= nowMs - 30 * 86_400_000
+  if (range === 'month') return t >= new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+  if (range === 'year') return t >= new Date(now.getFullYear(), 0, 1).getTime()
+  return true
+}
+
+export default function AdminReports() {
+  usePageTitle('Logs & reports • Staff • OneSitio')
+  const navigate = useNavigate()
+  const { profile: viewer } = useAuth()
+  const { now } = useClock()
+  const [testingEmail, setTestingEmail] = useState(false)
+  const [emailStatus, setEmailStatus] = useState<{ ok: boolean; msg: string } | null>(null)
+
+  const [tab, setTab] = useState<Tab>('summary')
+  const [range, setRange] = useState<RangeKey>('all')
+  const [logCat, setLogCat] = useState<LogCategory>('all')
+  const [q, setQ] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [householdCount, setHouseholdCount] = useState(0)
+  const [docTypes, setDocTypes] = useState<DocumentType[]>([])
+  const [requests, setRequests] = useState<DocumentRequest[]>([])
+  const [events, setEvents] = useState<RequestEvent[]>([])
+  const [payments, setPayments] = useState<Payment[]>([])
+  const [blocks, setBlocks] = useState<LedgerBlock[]>([])
+  const [funds, setFunds] = useState<FundSummary[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [verifications, setVerifications] = useState<ProjectVerificationRow[]>([])
+  const [reports, setReports] = useState<ProjectReport[]>([])
+
+  const load = useCallback(async () => {
+    const [p, hm, dt, req, ev, pay, lb, fs, pr, pv, rp] = await Promise.all([
+      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('household_members').select('id', { count: 'exact', head: true }),
+      supabase.from('document_types').select('*').order('sort_order'),
+      supabase.from('document_requests').select('*, document_types(name)').order('created_at', { ascending: false }),
+      supabase.from('request_events').select('*').order('created_at', { ascending: false }).limit(300),
+      supabase.from('payments').select('*').order('created_at', { ascending: false }),
+      supabase.from('ledger_blocks').select('*').order('block_number', { ascending: false }).limit(300),
+      supabase.from('fund_summary').select('*'),
+      supabase.from('projects').select('*').order('created_at', { ascending: false }),
+      supabase.from('project_verifications').select('*').order('created_at', { ascending: false }).limit(100),
+      supabase.from('project_reports').select('*, projects(title, location)').order('created_at', { ascending: false }).limit(200),
+    ])
+    setProfiles((p.data as Profile[]) ?? [])
+    setHouseholdCount(hm.count ?? 0)
+    setDocTypes((dt.data as DocumentType[]) ?? [])
+    setRequests((req.data as DocumentRequest[]) ?? [])
+    setEvents((ev.data as RequestEvent[]) ?? [])
+    setPayments((pay.data as Payment[]) ?? [])
+    setBlocks((lb.data as LedgerBlock[]) ?? [])
+    setFunds((fs.data as FundSummary[]) ?? [])
+    setProjects((pr.data as Project[]) ?? [])
+    setVerifications((pv.data as ProjectVerificationRow[]) ?? [])
+    setReports((rp.data as ProjectReport[]) ?? [])
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.resolve().then(() => {
+      if (!cancelled) load()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [load])
+
+  const profileMap = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles])
+  const requestMap = useMemo(() => new Map(requests.map((r) => [r.id, r])), [requests])
+  const projectMap = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+
+  const actorName = useCallback(
+    (uid: string | null | undefined) => {
+      if (!uid) return 'System'
+      const p = profileMap.get(uid)
+      return p ? fullName(p) || p.email || 'User' : 'User'
+    },
+    [profileMap],
+  )
+
+  // Filtered datasets by selected date range
+  const fRequests = useMemo(() => requests.filter((r) => inRange(r.created_at, range, now)), [requests, range, now])
+  const fPayments = useMemo(() => payments.filter((p) => inRange(p.created_at, range, now)), [payments, range, now])
+  const fBlocks = useMemo(() => blocks.filter((b) => inRange(b.created_at, range, now)), [blocks, range, now])
+  const fReports = useMemo(() => reports.filter((r) => inRange(r.created_at, range, now)), [reports, range, now])
+  const residents = useMemo(() => profiles.filter((p) => p.role === 'resident'), [profiles])
+
+  // Unified transaction & audit log
+  const allLogs = useMemo<AuditEntry[]>(() => {
+    const out: AuditEntry[] = []
+
+    for (const ev of events) {
+      const r = requestMap.get(ev.request_id)
+      const st = requestStatusMeta[ev.status]
+      out.push({
+        id: `ev-${ev.id}`,
+        at: ev.created_at,
+        category: 'request',
+        tone: st.tone,
+        title: `${r?.reference_code ?? 'Request'} → ${st.label}`,
+        detail: [r?.document_types?.name, r?.beneficiary_name, ev.note].filter(Boolean).join(' · '),
+        actor: actorName(ev.actor_id),
+        reference: r?.reference_code ?? '—',
+        amount: null,
+        link: `/staff/requests?open=${ev.request_id}`,
+      })
+    }
+
+    for (const pay of payments) {
+      const r = requestMap.get(pay.request_id)
+      out.push({
+        id: `pay-${pay.id}`,
+        at: pay.created_at,
+        category: 'payment',
+        tone: 'green',
+        title: `Payment received · ${methodLabel[pay.method]}`,
+        detail: `${r?.reference_code ?? 'Request'} · ${r?.document_types?.name ?? 'Document'} (${actorName(pay.payer_id)})`,
+        actor: actorName(pay.payer_id),
+        reference: pay.reference_no,
+        amount: Number(pay.amount),
+        link: `/staff/requests?open=${pay.request_id}`,
+      })
+    }
+
+    for (const b of blocks) {
+      out.push({
+        id: `blk-${b.block_number}`,
+        at: b.created_at,
+        category: 'ledger',
+        tone: Number(b.amount) < 0 ? 'amber' : Number(b.amount) > 0 ? 'green' : 'blue',
+        title: `Block #${b.block_number} · ${b.title}`,
+        detail: `${ledgerTypeLabel[b.entry_type]} · ${fundLabel[b.fund]}${b.description ? ` · ${b.description}` : ''}`,
+        actor: 'Transparency Ledger',
+        reference: b.reference || b.hash.slice(0, 12),
+        amount: Number(b.amount) !== 0 ? Number(b.amount) : null,
+        link: '/staff/ledger',
+      })
+    }
+
+    for (const p of profiles) {
+      if (p.verified_at && (p.verification_status === 'verified' || p.verification_status === 'rejected')) {
+        out.push({
+          id: `ver-${p.id}-${p.verified_at}`,
+          at: p.verified_at,
+          category: 'verification',
+          tone: p.verification_status === 'verified' ? 'green' : 'red',
+          title: `Resident ${p.verification_status === 'verified' ? 'verified' : 'returned'}: ${fullName(p) || p.email}`,
+          detail: p.verification_note || `${p.id_type || 'ID'} · ${p.resident_code || ''}`,
+          actor: actorName(p.verified_by),
+          reference: p.resident_code || '—',
+          amount: null,
+          link: `/staff/residents/${p.id}`,
+        })
+      }
+    }
+
+    for (const pv of verifications) {
+      const pr = projectMap.get(pv.project_id)
+      out.push({
+        id: `dpwh-${pv.id}`,
+        at: pv.created_at,
+        category: 'dpwh',
+        tone: pv.verdict === 'verified' ? 'green' : pv.verdict === 'flagged' ? 'red' : 'amber',
+        title: `DPWH ${pv.verdict.replace('_', ' ')}: ${pr?.title ?? 'Project'}`,
+        detail: pv.remarks || (pv.site_inspected ? `Site inspected ${pv.inspection_date ?? ''}` : 'Review recorded'),
+        actor: actorName(pv.verifier_id),
+        reference: pr?.project_code || 'DPWH',
+        amount: null,
+        link: `/staff/projects/${pv.project_id}`,
+      })
+    }
+
+    for (const rp of reports) {
+      out.push({
+        id: `rpt-${rp.id}`,
+        at: rp.created_at,
+        category: 'report',
+        tone: rp.status === 'resolved' ? 'green' : rp.status === 'dismissed' ? 'gray' : 'red',
+        title: `Citizen report (${rp.status.replace('_', ' ')}): ${rp.projects?.title ?? 'Project'}`,
+        detail: `Reason: ${rp.reason.replace(/_/g, ' ')} · ${rp.details.slice(0, 90)}`,
+        actor: 'Anonymous resident',
+        reference: `RPT-${rp.id.slice(0, 8)}`,
+        amount: null,
+        link: '/staff/reports',
+      })
+    }
+
+    return out.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+  }, [events, payments, blocks, profiles, verifications, reports, requestMap, projectMap, actorName])
+
+  const filteredLogs = useMemo(() => {
+    const term = q.trim().toLowerCase()
+    return allLogs.filter((l) => {
+      if (!inRange(l.at, range, now)) return false
+      if (logCat !== 'all' && l.category !== logCat) return false
+      if (!term) return true
+      return `${l.title} ${l.detail} ${l.actor} ${l.reference} ${l.category}`.toLowerCase().includes(term)
+    })
+  }, [allLogs, range, now, logCat, q])
+
+  const filteredPayments = useMemo(() => {
+    const term = q.trim().toLowerCase()
+    return fPayments.filter((pay) => {
+      if (!term) return true
+      const r = requestMap.get(pay.request_id)
+      const hay = `${pay.reference_no} ${pay.method} ${r?.reference_code ?? ''} ${r?.document_types?.name ?? ''} ${actorName(pay.payer_id)}`.toLowerCase()
+      return hay.includes(term)
+    })
+  }, [fPayments, q, requestMap, actorName])
+
+  if (loading) return <PageLoader />
+
+  // Summary metrics
+  const totalCollected = fPayments.reduce((s, p) => s + Number(p.amount), 0)
+  const overdueReqs = fRequests.filter((r) => requestSlaInfo(r, now)?.overdue).length
+  const releasedReqs = fRequests.filter((r) => r.status === 'released').length
+  const verifiedResidents = residents.filter((p) => p.verification_status === 'verified').length
+  const pendingResidents = residents.filter((p) => p.verification_status === 'pending').length
+  const openReports = fReports.filter((r) => r.status === 'open' || r.status === 'under_review').length
+
+  const byMethod = (Object.keys(methodLabel) as PaymentMethod[]).map((m) => {
+    const list = fPayments.filter((p) => p.method === m)
+    return { method: m, count: list.length, total: list.reduce((s, p) => s + Number(p.amount), 0) }
+  })
+
+  const byDoc = docTypes.map((dt) => {
+    const list = fRequests.filter((r) => r.document_type === dt.code)
+    const rev = list.filter((r) => r.payment_status === 'paid').reduce((s, r) => s + Number(r.fee), 0)
+    return {
+      code: dt.code,
+      name: dt.name,
+      total: list.length,
+      released: list.filter((r) => r.status === 'released').length,
+      pending: list.filter((r) => ['pending', 'under_review', 'approved', 'ready'].includes(r.status)).length,
+      revenue: rev,
+    }
+  })
+
+  const byPurok = PUROKS.map((prk) => ({
+    purok: prk,
+    count: residents.filter((p) => normalizePurok(p.purok) === prk).length,
+    verified: residents.filter((p) => normalizePurok(p.purok) === prk && p.verification_status === 'verified').length,
+  }))
+  const maxPurok = Math.max(1, ...byPurok.map((x) => x.count))
+
+  const exportLogsCsv = () => {
+    downloadCsv(
+      `onesitio-transaction-logs-${range}.csv`,
+      ['Date/Time', 'Category', 'Title', 'Details', 'Actor', 'Reference', 'Amount (PHP)'],
+      filteredLogs.map((l) => [fmtDateTime(l.at), l.category, l.title, l.detail, l.actor, l.reference, l.amount ?? '']),
+    )
+  }
+
+  const exportPaymentsCsv = () => {
+    downloadCsv(
+      `onesitio-payments-${range}.csv`,
+      ['Date/Time', 'Reference No.', 'Request Ref', 'Document', 'Resident', 'Method', 'Amount (PHP)'],
+      filteredPayments.map((pay) => {
+        const r = requestMap.get(pay.request_id)
+        return [fmtDateTime(pay.created_at), pay.reference_no, r?.reference_code ?? '', r?.document_types?.name ?? '', actorName(pay.payer_id), methodLabel[pay.method], Number(pay.amount).toFixed(2)]
+      }),
+    )
+  }
+
+  const testEmailJs = async () => {
+    setTestingEmail(true)
+    setEmailStatus(null)
+    try {
+      const target = viewer?.email || getAdminAlertEmail()
+      if (!target) throw new Error('Your account has no email address set.')
+      await sendEmailNotification(
+        {
+          toEmail: target,
+          toName: fullName(viewer) || 'Barangay Staff',
+          subject: '[OneSitio] EmailJS Test Notification',
+          title: 'EmailJS is connected!',
+          message: 'This test confirms OneSitio can send automatic email alerts for resident verifications, document request updates, and payment receipts.',
+          referenceCode: 'TEST-EMAILJS',
+          status: 'Connected',
+          actionPath: '/staff/logs',
+        },
+        { strict: true },
+      )
+      setEmailStatus({ ok: true, msg: `Test email sent to ${target}.` })
+    } catch (e) {
+      setEmailStatus({ ok: false, msg: errMsg(e) })
+    } finally {
+      setTestingEmail(false)
+    }
+  }
+
+  const emailReady = isEmailJsConfigured()
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Logs &amp; reports</h1>
+          <p className="page-sub">Complete transaction audit trail, financial &amp; purok reports, payment receipts, and document fees.</p>
+        </div>
+        <div className="d-flex flex-wrap gap-2 no-print">
+          <select className="form-select form-select-sm" style={{ width: 'auto' }} value={range} onChange={(e) => setRange(e.target.value as RangeKey)} aria-label="Date range">
+            <option value="all">All time</option>
+            <option value="today">Today</option>
+            <option value="7d">Last 7 days</option>
+            <option value="30d">Last 30 days</option>
+            <option value="month">This month</option>
+            <option value="year">This year</option>
+          </select>
+          <button type="button" className="btn btn-line btn-sm" onClick={() => window.print()}>
+            <i className="bi bi-printer"></i> Print report
+          </button>
+          <button type="button" className="btn btn-ink btn-sm" onClick={tab === 'payments' ? exportPaymentsCsv : exportLogsCsv}>
+            <i className="bi bi-download"></i> Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div className="seg mb-4 no-print">
+        <button type="button" className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary reports</button>
+        <button type="button" className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>Transaction logs ({filteredLogs.length})</button>
+        <button type="button" className={tab === 'payments' ? 'active' : ''} onClick={() => setTab('payments')}>Payments ({filteredPayments.length})</button>
+        <button type="button" className={tab === 'catalog' ? 'active' : ''} onClick={() => setTab('catalog')}>Document fees</button>
+      </div>
+
+      {tab === 'summary' && (
+        <div className="d-grid gap-4">
+          <div className="panel panel-tight d-flex flex-wrap align-items-center justify-content-between gap-3 no-print">
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <i className="bi bi-envelope-check text-primary"></i>
+              <span className="fw-semibold">EmailJS Notifications</span>
+              <Pill tone={emailReady ? 'green' : 'amber'}>{emailReady ? 'Configured' : 'Not configured'}</Pill>
+              <span className="small text-muted">
+                {emailReady
+                  ? `Resident emails active${getAdminAlertEmail() ? ` · Staff inbox: ${getAdminAlertEmail()}` : ''}`
+                  : 'Add VITE_EMAILJS_SERVICE_ID, VITE_EMAILJS_TEMPLATE_ID & VITE_EMAILJS_PUBLIC_KEY in .env (see EMAILJS_SETUP.md)'}
+              </span>
+            </div>
+            <div className="d-flex align-items-center gap-2">
+              {emailStatus && (
+                <span className="small" style={{ color: emailStatus.ok ? 'var(--ok)' : 'var(--bad)' }}>
+                  {emailStatus.msg}
+                </span>
+              )}
+              <button type="button" className="btn btn-line btn-sm" onClick={testEmailJs} disabled={testingEmail}>
+                {testingEmail ? <span className="spinner-border spinner-border-sm" aria-hidden="true"></span> : <i className="bi bi-send"></i>}
+                Send test email
+              </button>
+            </div>
+          </div>
+
+          <div className="row g-3">
+            <div className="col-6 col-lg-3">
+              <div className="panel stat">
+                <span className="stat-label">Document fees collected</span>
+                <span className="stat-value">{peso(totalCollected)}</span>
+                <span className="stat-sub">{fPayments.length} payment{fPayments.length === 1 ? '' : 's'}</span>
+              </div>
+            </div>
+            <div className="col-6 col-lg-3">
+              <div className="panel stat">
+                <span className="stat-label">Document requests</span>
+                <span className="stat-value">{fRequests.length}</span>
+                <span className="stat-sub">{releasedReqs} released{overdueReqs ? ` · ${overdueReqs} overdue` : ''}</span>
+              </div>
+            </div>
+            <div className="col-6 col-lg-3">
+              <div className="panel stat">
+                <span className="stat-label">Registered residents</span>
+                <span className="stat-value">{residents.length}</span>
+                <span className="stat-sub">{verifiedResidents} verified · {pendingResidents} pending · {householdCount} dependents</span>
+              </div>
+            </div>
+            <div className="col-6 col-lg-3">
+              <div className="panel stat">
+                <span className="stat-label">Projects &amp; ledger</span>
+                <span className="stat-value">{projects.length}</span>
+                <span className="stat-sub">{fBlocks.length} ledger blocks · {openReports} open reports</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="row g-3">
+            <div className="col-lg-6">
+              <div className="panel h-100">
+                <div className="panel-head"><h2>Collections by payment method</h2></div>
+                <table className="data-table">
+                  <thead><tr><th>Method</th><th className="text-end">Count</th><th className="text-end">Total</th></tr></thead>
+                  <tbody>
+                    {byMethod.map((m) => (
+                      <tr key={m.method}>
+                        <td className="fw-medium">{methodLabel[m.method]}</td>
+                        <td className="text-end small text-muted">{m.count}</td>
+                        <td className="text-end mono">{peso(m.total)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="col-lg-6">
+              <div className="panel h-100">
+                <div className="panel-head"><h2>Barangay fund balances (overall)</h2></div>
+                <table className="data-table">
+                  <thead><tr><th>Fund</th><th className="text-end">In</th><th className="text-end">Disbursed</th><th className="text-end">Balance</th></tr></thead>
+                  <tbody>
+                    {(['general', 'development', 'digital_revenue'] as const).map((f) => {
+                      const s = funds.find((x) => x.fund === f)
+                      return (
+                        <tr key={f}>
+                          <td className="fw-medium">{fundLabel[f]}</td>
+                          <td className="text-end small mono amount-in">{pesoRound(Number(s?.allocated ?? 0) + Number(s?.collected ?? 0))}</td>
+                          <td className="text-end small mono amount-out">{pesoRound(s?.disbursed ?? 0)}</td>
+                          <td className="text-end mono fw-semibold">{pesoRound(s?.balance ?? 0)}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="row g-3">
+            <div className="col-lg-7">
+              <div className="panel h-100">
+                <div className="panel-head"><h2>Requests by document type</h2></div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead><tr><th>Document</th><th className="text-end">Total</th><th className="text-end">Active</th><th className="text-end">Released</th><th className="text-end">Collected</th></tr></thead>
+                    <tbody>
+                      {byDoc.map((d) => (
+                        <tr key={d.code}>
+                          <td className="fw-medium">{d.name}</td>
+                          <td className="text-end">{d.total}</td>
+                          <td className="text-end small text-muted">{d.pending}</td>
+                          <td className="text-end small">{d.released}</td>
+                          <td className="text-end mono">{peso(d.revenue)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="col-lg-5">
+              <div className="panel h-100">
+                <div className="panel-head"><h2>Residents by purok</h2></div>
+                <div className="d-grid gap-2">
+                  {byPurok.map((x) => (
+                    <div key={x.purok}>
+                      <div className="d-flex justify-content-between small mb-1">
+                        <span className="fw-medium">{x.purok}</span>
+                        <span className="text-muted">{x.count} total ({x.verified} verified)</span>
+                      </div>
+                      <div className="progress-thin">
+                        <span style={{ width: `${Math.round((x.count / maxPurok) * 100)}%` }}></span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'logs' && (
+        <div className="panel">
+          <div className="panel-head flex-wrap gap-2">
+            <div className="seg">
+              {([
+                ['all', 'All'],
+                ['request', 'Requests'],
+                ['payment', 'Payments'],
+                ['verification', 'IDs'],
+                ['ledger', 'Ledger'],
+                ['dpwh', 'DPWH'],
+                ['report', 'Reports'],
+              ] as [LogCategory, string][]).map(([k, label]) => (
+                <button key={k} type="button" className={logCat === k ? 'active' : ''} onClick={() => setLogCat(k)}>{label}</button>
+              ))}
+            </div>
+            <input
+              className="form-control form-control-sm"
+              style={{ maxWidth: 260 }}
+              placeholder="Search ref, name, event…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+
+          {filteredLogs.length === 0 ? (
+            <EmptyState icon="bi-journal-text" title="No log entries match this filter" />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Date &amp; time</th><th>Type</th><th>Event</th><th>Actor</th><th>Ref</th><th className="text-end">Amount</th></tr></thead>
+                <tbody>
+                  {filteredLogs.slice(0, 150).map((l) => (
+                    <tr key={l.id} className={l.link ? 'clickable' : ''} onClick={() => l.link && navigate(l.link)}>
+                      <td className="small text-muted" style={{ whiteSpace: 'nowrap' }}>
+                        <div>{fmtDateTime(l.at)}</div>
+                        <div>{relativeTime(l.at, now)}</div>
+                      </td>
+                      <td><Pill tone={l.tone}>{l.category}</Pill></td>
+                      <td>
+                        <div className="fw-medium">{l.title}</div>
+                        {l.detail && <div className="small text-muted">{l.detail}</div>}
+                      </td>
+                      <td className="small">{l.actor}</td>
+                      <td className="small mono">{l.reference}</td>
+                      <td className={`text-end mono small ${l.amount && l.amount > 0 ? 'amount-in' : l.amount && l.amount < 0 ? 'amount-out' : ''}`}>
+                        {l.amount != null ? `${l.amount > 0 ? '+' : ''}${peso(l.amount)}` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'payments' && (
+        <div className="panel">
+          <div className="panel-head flex-wrap gap-2">
+            <h2>All payment receipts ({filteredPayments.length} · {peso(filteredPayments.reduce((s, p) => s + Number(p.amount), 0))})</h2>
+            <input
+              className="form-control form-control-sm"
+              style={{ maxWidth: 260 }}
+              placeholder="Search receipt, resident, ref…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          {filteredPayments.length === 0 ? (
+            <EmptyState icon="bi-receipt" title="No payments found" />
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Paid at</th><th>Resident</th><th>Request</th><th>Method</th><th>Receipt ref</th><th className="text-end">Amount</th></tr></thead>
+                <tbody>
+                  {filteredPayments.map((pay) => {
+                    const r = requestMap.get(pay.request_id)
+                    return (
+                      <tr key={pay.id} className="clickable" onClick={() => navigate(`/staff/requests?open=${pay.request_id}`)}>
+                        <td className="small text-muted">{fmtDateTime(pay.created_at)}</td>
+                        <td className="small fw-medium">{actorName(pay.payer_id)}</td>
+                        <td className="small">
+                          <span className="mono">{r?.reference_code ?? '—'}</span> · {r?.document_types?.name ?? 'Document'}
+                        </td>
+                        <td className="small">{methodLabel[pay.method]}</td>
+                        <td className="mono small">{pay.reference_no}</td>
+                        <td className="text-end mono fw-semibold amount-in">{peso(pay.amount)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'catalog' && <DocumentCatalogManager docTypes={docTypes} onSaved={load} />}
+    </>
+  )
+}
+
+function DocumentCatalogManager({ docTypes, onSaved }: { docTypes: DocumentType[]; onSaved: () => Promise<void> }) {
+  const [editing, setEditing] = useState<string | null>(null)
+  const [fee, setFee] = useState('')
+  const [processingTime, setProcessingTime] = useState('')
+  const [description, setDescription] = useState('')
+  const [active, setActive] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const startEdit = (d: DocumentType) => {
+    setEditing(d.code)
+    setFee(String(d.fee))
+    setProcessingTime(d.processing_time ?? '')
+    setDescription(d.description ?? '')
+    setActive(d.active)
+    setError('')
+  }
+
+  const save = async (code: string) => {
+    const numFee = Number(fee)
+    if (!Number.isFinite(numFee) || numFee < 0) return setError('Fee must be 0 or higher.')
+    setSaving(true)
+    setError('')
+    const { error: e } = await supabase
+      .from('document_types')
+      .update({
+        fee: numFee,
+        processing_time: processingTime.trim() || null,
+        description: description.trim() || null,
+        active,
+      })
+      .eq('code', code)
+    setSaving(false)
+    if (e) return setError(errMsg(e))
+    setEditing(null)
+    await onSaved()
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <div>
+          <h2>Document types &amp; fees</h2>
+          <p className="small text-muted mb-0">Changes apply immediately on the public Home page and Resident Request form.</p>
+        </div>
+      </div>
+      {error && <div className="alert alert-danger">{error}</div>}
+      <div className="table-wrap">
+        <table className="data-table">
+          <thead><tr><th>Document</th><th>Processing time</th><th>Fee</th><th>Status</th><th className="text-end">Action</th></tr></thead>
+          <tbody>
+            {docTypes.map((d) => {
+              const isEdit = editing === d.code
+              return (
+                <tr key={d.code}>
+                  <td style={{ minWidth: 240 }}>
+                    <div className="fw-medium">{d.name} <span className="mono small text-muted">({d.code})</span></div>
+                    {isEdit ? (
+                      <input className="form-control form-control-sm mt-1" value={description} onChange={(e) => setDescription(e.target.value)} />
+                    ) : (
+                      <div className="small text-muted">{d.description}</div>
+                    )}
+                  </td>
+                  <td>
+                    {isEdit ? (
+                      <input className="form-control form-control-sm" value={processingTime} onChange={(e) => setProcessingTime(e.target.value)} />
+                    ) : (
+                      <span className="small">{d.processing_time || '—'}</span>
+                    )}
+                  </td>
+                  <td style={{ width: 130 }}>
+                    {isEdit ? (
+                      <input type="number" min="0" step="1" className="form-control form-control-sm" value={fee} onChange={(e) => setFee(e.target.value)} />
+                    ) : (
+                      <span className="mono">{Number(d.fee) === 0 ? 'Free' : peso(d.fee)}</span>
+                    )}
+                  </td>
+                  <td>
+                    {isEdit ? (
+                      <label className="form-check form-switch mb-0 small">
+                        <input className="form-check-input" type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+                        <span>{active ? 'Active' : 'Hidden'}</span>
+                      </label>
+                    ) : (
+                      <Pill tone={d.active ? 'green' : 'gray'}>{d.active ? 'Active' : 'Hidden'}</Pill>
+                    )}
+                  </td>
+                  <td className="text-end" style={{ whiteSpace: 'nowrap' }}>
+                    {isEdit ? (
+                      <div className="d-inline-flex gap-1">
+                        <button type="button" className="btn btn-ink btn-sm" onClick={() => save(d.code)} disabled={saving}>Save</button>
+                        <button type="button" className="btn btn-line btn-sm" onClick={() => setEditing(null)} disabled={saving}>Cancel</button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn btn-line btn-sm" onClick={() => startEdit(d)}>Edit</button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}

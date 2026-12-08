@@ -19,8 +19,41 @@ function secretKey() {
   return k
 }
 
+export interface PaymongoPayment {
+  id: string
+  attributes?: {
+    status?: string
+    amount?: number
+    source?: { type?: string }
+  }
+}
+
+export interface PaymongoIntentResponse {
+  data: {
+    id: string
+    attributes: {
+      client_key?: string
+      livemode?: boolean
+      payments?: PaymongoPayment[]
+      next_action?: { code?: { image_url?: string } }
+    }
+  }
+}
+
+export interface PaymongoCheckoutResponse {
+  data: {
+    id: string
+    attributes: {
+      checkout_url?: string
+      livemode?: boolean
+      payment_method_used?: string
+      payments?: PaymongoPayment[]
+    }
+  }
+}
+
 /** Call the PayMongo REST API with the secret key (Basic auth, key as username, empty password). */
-export async function paymongo<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function paymongo<T = Record<string, unknown>>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`${PAYMONGO_API}${path}`, {
     method: init.method ?? 'GET',
     headers: {
@@ -63,15 +96,15 @@ async function confirm(admin: SupabaseClient, rowId: string, paymentId: string, 
  * Never trusts the browser or the webhook body.
  */
 export async function settleIntent(admin: SupabaseClient, intentId: string) {
-  const pi = await paymongo(`/payment_intents/${encodeURIComponent(intentId)}`)
+  const pi = await paymongo<PaymongoIntentResponse>(`/payment_intents/${encodeURIComponent(intentId)}`)
   const attrs = pi?.data?.attributes ?? {}
-  const payments: any[] = attrs.payments ?? []
+  const payments: PaymongoPayment[] = attrs.payments ?? []
   const paid = payments.find((p) => p?.attributes?.status === 'paid')
-  if (!paid) return { status: 'pending' as const }
+  if (!paid || paid.attributes?.amount == null) return { status: 'pending' as const }
 
   const method: string = paid.attributes?.source?.type ?? 'qrph'
   const result = await confirm(admin, intentId, paid.id, method, paid.attributes.amount, !!attrs.livemode)
-  return { status: 'paid' as const, result, paymentId: paid.id as string, method }
+  return { status: 'paid' as const, result, paymentId: paid.id, method }
 }
 
 /** Settles one row of paymongo_checkouts, whichever kind it is. */
@@ -96,13 +129,13 @@ export function findKey(obj: unknown, key: string, depth = 0): unknown {
  * and, if it has a paid payment, records it in the database.
  */
 export async function settleCheckout(admin: SupabaseClient, checkoutId: string) {
-  const cs = await paymongo(`/checkout_sessions/${encodeURIComponent(checkoutId)}`)
+  const cs = await paymongo<PaymongoCheckoutResponse>(`/checkout_sessions/${encodeURIComponent(checkoutId)}`)
   const attrs = cs?.data?.attributes ?? {}
-  const payments: any[] = attrs.payments ?? []
+  const payments: PaymongoPayment[] = attrs.payments ?? []
   const paid = payments.find((p) => p?.attributes?.status === 'paid')
-  if (!paid) return { status: 'pending' as const }
+  if (!paid || paid.attributes?.amount == null) return { status: 'pending' as const }
 
   const method: string = attrs.payment_method_used ?? paid.attributes?.source?.type ?? 'qrph'
   const result = await confirm(admin, checkoutId, paid.id, method, paid.attributes.amount, !!attrs.livemode)
-  return { status: 'paid' as const, result, paymentId: paid.id as string, method }
+  return { status: 'paid' as const, result, paymentId: paid.id, method }
 }

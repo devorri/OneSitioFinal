@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { deleteAvatarFile, uploadAvatar } from '../lib/avatar'
+import { STAFF_ROLES } from '../auth/context'
 import { errMsg, fullName } from '../lib/format'
+import { rememberAccount } from '../lib/recent'
 import type { Profile } from '../lib/types'
 import Avatar from './Avatar'
 
@@ -19,6 +21,15 @@ export default function ProfilePhoto({ profile, onSaved }: { profile: Profile; o
     const { error: e } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', profile.id)
     if (e) throw e
     await deleteAvatarFile(old)
+    if (profile.email) {
+      rememberAccount({
+        email: profile.email,
+        name: name || profile.email,
+        staff: (STAFF_ROLES as readonly string[]).includes(profile.role),
+        role: profile.role,
+        avatar: url,
+      })
+    }
     await onSaved()
   }
 

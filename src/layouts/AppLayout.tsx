@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/context'
-import { LiveClock } from '../components/ui'
 import { supabase } from '../supabaseClient'
+import { formatOffset, useClock } from '../lib/clock'
 import { fullName } from '../lib/format'
 import Avatar from '../components/Avatar'
+import DateSimulator from '../components/DateSimulator'
+import NotificationBell from '../components/NotificationBell'
 
 interface NavItem {
   to: string
@@ -16,29 +18,46 @@ interface NavItem {
 
 export default function AppLayout({ variant }: { variant: 'resident' | 'staff' | 'dpwh' }) {
   const { profile, isStaff, signOut } = useAuth()
+  const { now, isSimulated, offsetSeconds, reset, busy: clockBusy } = useClock()
   const navigate = useNavigate()
-  const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0 })
+  const location = useLocation()
+  const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0, readyOrPay: 0 })
 
-  useEffect(() => {
-    if (variant === 'resident') return
-    let cancelled = false
-    Promise.all([
+  const loadCounts = useCallback(async () => {
+    if (variant === 'resident') {
+      if (!profile) return
+      const { data } = await supabase
+        .from('document_requests')
+        .select('status, payment_status')
+        .eq('requester_id', profile.id)
+        .in('status', ['approved', 'ready'])
+      const readyOrPay = (data ?? []).filter((r) => r.status === 'ready' || (r.status === 'approved' && r.payment_status === 'unpaid')).length
+      setCounts((c) => ({ ...c, readyOrPay }))
+      return
+    }
+    const [v, r, rp, s] = await Promise.all([
       variant === 'staff' ? supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending') : Promise.resolve({ count: 0 }),
       variant === 'staff' ? supabase.from('document_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review']) : Promise.resolve({ count: 0 }),
       supabase.from('project_reports').select('id', { count: 'exact', head: true }).in('status', ['open', 'under_review']),
       supabase.from('projects').select('id', { count: 'exact', head: true }).eq('verification_status', 'submitted'),
-    ]).then(([v, r, rp, s]) => {
-      if (!cancelled) setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0 })
+    ])
+    setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0, readyOrPay: 0 })
+  }, [variant, profile])
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.resolve().then(() => {
+      if (!cancelled) loadCounts()
     })
     return () => {
       cancelled = true
     }
-  }, [variant])
+  }, [loadCounts, location.pathname, location.search])
 
   const residentNav: NavItem[] = [
     { to: '/app', label: 'Overview', icon: 'bi-house', end: true },
     { to: '/app/request', label: 'Request a document', icon: 'bi-file-earmark-plus' },
-    { to: '/app/requests', label: 'My requests', icon: 'bi-list-check' },
+    { to: '/app/requests', label: 'My requests', icon: 'bi-list-check', count: counts.readyOrPay },
     { to: '/app/household', label: 'Household', icon: 'bi-people' },
     { to: '/app/reports', label: 'My project reports', icon: 'bi-flag' },
     { to: '/app/profile', label: 'Profile & ID', icon: 'bi-person-badge' },
@@ -46,8 +65,9 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
 
   const staffNav: NavItem[] = [
     { to: '/staff', label: 'Overview', icon: 'bi-speedometer2', end: true },
-    { to: '/staff/residents', label: 'Resident verification', icon: 'bi-person-check', count: counts.verifications },
+    { to: '/staff/residents', label: 'Residents & IDs', icon: 'bi-people', count: counts.verifications },
     { to: '/staff/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
+    { to: '/staff/logs', label: 'Logs & reports', icon: 'bi-journal-text' },
     { to: '/staff/ledger', label: 'Ledger', icon: 'bi-link-45deg' },
     { to: '/staff/projects', label: 'Projects', icon: 'bi-cone-striped' },
     { to: '/staff/reports', label: 'Citizen reports', icon: 'bi-flag', count: counts.reports },
@@ -122,12 +142,25 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
             <span className="brand-name">OneSitio</span>
           </Link>
           <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay staff' : variant === 'dpwh' ? 'DPWH • Project verification' : 'Barangay Talampas'}</span>
-          <div className="d-flex align-items-center gap-3">
-            <LiveClock className="d-none d-sm-inline-flex" />
+          <div className="d-flex align-items-center gap-2 gap-sm-3">
+            <DateSimulator />
+            <NotificationBell variant={variant} onActivity={loadCounts} />
             <span className="small text-muted d-none d-xl-inline">{profile?.email}</span>
             <button type="button" className="btn btn-line btn-sm d-lg-none" onClick={logout}>Sign out</button>
           </div>
         </header>
+        {isSimulated && (
+          <div className="sim-banner">
+            <i className="bi bi-fast-forward-fill"></i>
+            <span>
+              <strong>Date Simulation Active ({formatOffset(offsetSeconds)}):</strong>{' '}
+              {new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).format(now)}
+            </span>
+            <button type="button" className="btn btn-line btn-sm ms-auto" onClick={reset} disabled={clockBusy}>
+              Back to real time
+            </button>
+          </div>
+        )}
         <nav className="mobile-nav">{links}</nav>
         <div className="app-content">
           <Outlet />

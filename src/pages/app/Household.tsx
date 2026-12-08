@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
+import { appTodayIso, useClock } from '../../lib/clock'
 import { ageFrom, errMsg, fmtDate } from '../../lib/format'
 import type { HouseholdMember } from '../../lib/types'
 import { EmptyState, PageLoader } from '../../components/ui'
@@ -11,6 +12,7 @@ const RELATIONSHIPS = ['Anak (Child)', 'Asawa (Spouse)', 'Magulang (Parent)', 'L
 export default function Household() {
   usePageTitle('Household • OneSitio')
   const { profile, refreshProfile } = useAuth()
+  const { now } = useClock()
   const [members, setMembers] = useState<HouseholdMember[] | null>(null)
   const [name, setName] = useState('')
   const [relationship, setRelationship] = useState(RELATIONSHIPS[0])
@@ -102,7 +104,7 @@ export default function Household() {
                       <tr key={m.id}>
                         <td className="fw-medium">{m.full_name}</td>
                         <td className="small">{m.relationship}</td>
-                        <td className="small text-muted">{m.birth_date ? `${fmtDate(m.birth_date)} (${ageFrom(m.birth_date)})` : '—'}</td>
+                        <td className="small text-muted">{m.birth_date ? `${fmtDate(m.birth_date)} (${ageFrom(m.birth_date, now)})` : '—'}</td>
                         <td className="text-end">
                           <button type="button" className="icon-btn" onClick={() => remove(m)} title="Remove" aria-label={`Remove ${m.full_name}`}>
                             <i className="bi bi-trash3"></i>
@@ -130,7 +132,7 @@ export default function Household() {
               </div>
               <div>
                 <label className="form-label">Birth date <span className="text-muted">(optional)</span></label>
-                <input type="date" className="form-control" value={birth} onChange={(e) => setBirth(e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+                <input type="date" className="form-control" value={birth} onChange={(e) => setBirth(e.target.value)} max={appTodayIso()} />
               </div>
               {error && <div className="field-error">{error}</div>}
               <button className="btn btn-ink" disabled={saving}>Add member</button>

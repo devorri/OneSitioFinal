@@ -7,6 +7,32 @@ export type ProjectStatus = 'proposed' | 'ongoing' | 'completed'
 export type LedgerType = 'allocation' | 'collection' | 'disbursement' | 'project_update' | 'adjustment'
 export type Fund = 'general' | 'development' | 'digital_revenue'
 
+export interface AiVerificationReport {
+  risk_level: 'low' | 'medium' | 'high'
+  verdict: 'likely_authentic' | 'needs_closer_check' | 'suspicious'
+  ai_generated_likelihood: 'low' | 'medium' | 'high'
+  ai_generated_notes?: string
+  tampering_detected: boolean
+  tampering_notes?: string
+  id_valid_appearance: boolean
+  detected_id_type?: string
+  face_match: 'likely_match' | 'uncertain' | 'mismatch' | 'no_selfie'
+  face_match_notes?: string
+  profile_match: 'match' | 'partial' | 'mismatch'
+  profile_match_notes?: string
+  extracted?: {
+    full_name?: string
+    birth_date?: string
+    id_number?: string
+    address?: string
+  }
+  findings?: string[]
+  recommendation?: string
+  model?: string
+  checked_at?: string
+  checked_by?: string
+}
+
 export interface Profile {
   id: string
   resident_code: string | null
@@ -30,6 +56,9 @@ export interface Profile {
   ocr_text: string | null
   verification_note: string | null
   verified_at: string | null
+  verified_by?: string | null
+  ai_verification?: AiVerificationReport | null
+  ai_checked_at?: string | null
   avatar_url: string | null
   created_at: string
   updated_at: string
@@ -223,4 +252,19 @@ export interface TrackResult {
   payment_status: PaymentStatus
   created_at: string
   updated_at: string
+}
+
+export type NotificationKind = 'verification' | 'request' | 'payment' | 'project' | 'report' | 'system'
+export type NotificationTone = 'blue' | 'green' | 'amber' | 'red' | 'gray'
+
+export interface AppNotification {
+  id: string
+  user_id: string
+  kind: NotificationKind
+  tone: NotificationTone
+  title: string
+  body: string | null
+  link: string | null
+  read_at: string | null
+  created_at: string
 }

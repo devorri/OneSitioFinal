@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
@@ -21,6 +21,7 @@ export default function StaffDashboard() {
   const [stats, setStats] = useState<Stats | null>(null)
   const [recent, setRecent] = useState<DocumentRequest[]>([])
   const [funds, setFunds] = useState<FundSummary[]>([])
+  const [lookup, setLookup] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -54,12 +55,37 @@ export default function StaffDashboard() {
     { label: 'Ready for pickup', value: stats.ready, to: '/staff/requests?filter=ready' },
   ]
 
+  const doLookup = (e: FormEvent) => {
+    e.preventDefault()
+    const term = lookup.trim()
+    if (!term) return
+    if (/^REQ-/i.test(term)) {
+      navigate(`/staff/requests?filter=all&q=${encodeURIComponent(term)}`)
+      return
+    }
+    navigate(`/staff/residents?q=${encodeURIComponent(term)}`)
+  }
+
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Overview</h1>
           <p className="page-sub">Logged in as {profile?.first_name} · <span className="text-capitalize">{profile?.role}</span></p>
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <form className="d-flex gap-2" onSubmit={doLookup}>
+            <input
+              className="form-control form-control-sm"
+              style={{ minWidth: 230 }}
+              placeholder="Search resident name, ID, purok…"
+              value={lookup}
+              onChange={(e) => setLookup(e.target.value)}
+              aria-label="Search resident"
+            />
+            <button type="submit" className="btn btn-line btn-sm"><i className="bi bi-search"></i> Search</button>
+          </form>
+          <Link to="/staff/logs" className="btn btn-ink btn-sm"><i className="bi bi-journal-text"></i> Logs &amp; reports</Link>
         </div>
       </div>
 
@@ -114,7 +140,10 @@ export default function StaffDashboard() {
               <span className="stat-value">{pesoRound(collected)}</span>
             </div>
             <p className="small text-muted">Every payment is added to the public ledger automatically.</p>
-            <Link to="/staff/ledger" className="btn btn-line btn-sm">Open ledger</Link>
+            <div className="d-flex flex-wrap gap-2">
+              <Link to="/staff/ledger" className="btn btn-line btn-sm">Open ledger</Link>
+              <Link to="/staff/logs" className="btn btn-line btn-sm">Logs &amp; reports</Link>
+            </div>
           </div>
         </div>
       </div>

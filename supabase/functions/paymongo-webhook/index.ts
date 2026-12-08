@@ -40,7 +40,19 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 })
 
   const raw = await req.text() // raw body: must not be re-serialized before checking the signature
-  let event: any
+  interface PaymongoWebhookEvent {
+    data?: {
+      attributes?: {
+        type?: string
+        livemode?: boolean
+        data?: {
+          id?: string
+          attributes?: { payment_intent_id?: string }
+        }
+      }
+    }
+  }
+  let event: PaymongoWebhookEvent
   try {
     event = JSON.parse(raw)
   } catch {

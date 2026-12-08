@@ -1,9 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
-import { useAuth } from '../auth/context'
-import { fmtDate, fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound, projectStatusMeta } from '../lib/format'
+import { homeFor, useAuth } from '../auth/context'
+import { useClock } from '../lib/clock'
+import { fmtDate, fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound, projectScheduleInfo, projectStatusMeta } from '../lib/format'
 import type { DocumentType, FundSummary, LedgerBlock, Project, TrackResult } from '../lib/types'
 import { LiveClock, PaymentPill, PhSun, Pill, RequestStatusPill, SkeletonCards, SkeletonRows, SkeletonStats } from '../components/ui'
 import RequestStepper from '../components/RequestStepper'
@@ -37,9 +38,53 @@ const STEPS = [
   ['bi-building', 'Kunin sa Barangay Hall', 'Kapag “Ready for pickup” na, dalhin ang reference code at kunin ang dokumento.'],
 ]
 
+/** Defers loading off-screen full-bleed background photos until the section approaches the viewport. */
+function LazyBgSection({
+  id,
+  className,
+  bg,
+  children,
+}: {
+  id?: string
+  className: string
+  bg: string
+  children: ReactNode
+}) {
+  const ref = useRef<HTMLElement>(null)
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el || visible) return
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true)
+          obs.disconnect()
+        }
+      },
+      { rootMargin: '450px 0px' },
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [visible])
+
+  return (
+    <section
+      ref={ref}
+      id={id}
+      className={className}
+      style={visible ? { backgroundImage: `url(${bg})` } : { backgroundColor: '#0c1f4d' }}
+    >
+      {children}
+    </section>
+  )
+}
+
 export default function Home() {
   usePageTitle('OneSitio • Barangay Talampas, Bustos, Bulacan')
-  const { session } = useAuth()
+  const { session, profile } = useAuth()
+  const { now } = useClock()
 
   const [docTypes, setDocTypes] = useState<DocumentType[]>([])
   const [funds, setFunds] = useState<FundSummary[]>([])
@@ -60,7 +105,7 @@ export default function Home() {
       supabase.from('document_types').select('*').eq('active', true).order('sort_order'),
       supabase.from('fund_summary').select('*'),
       supabase.from('ledger_blocks').select('*').order('block_number', { ascending: false }).limit(5),
-      supabase.from('projects').select('*').order('created_at').limit(6),
+      supabase.from('projects').select('*').order('created_at', { ascending: false }).limit(6),
       loadReportCounts(),
     ]).then(([d, f, b, p, rc]) => {
       if (cancelled) return
@@ -94,7 +139,7 @@ export default function Home() {
         <div className="container">
           <div className="row align-items-center g-5">
             <div className="col-lg-6">
-              <img src="/images/clipart/philippines-text.webp" alt="Philippines" className="hero-wordmark" />
+              <img src="/images/clipart/philippines-text.webp" alt="Philippines" className="hero-wordmark" decoding="async" fetchPriority="high" />
               <span className="hero-kicker"><PhSun className="ph-sun" /> Mabuhay, Talampas!</span>
               <h1>
                 Serbisyong barangay, nasa kamay mo.
@@ -104,7 +149,7 @@ export default function Home() {
               </p>
               <div className="d-flex flex-wrap gap-2 mt-4">
                 {session ? (
-                  <Link to="/app" className="btn btn-ink btn-lg">Open workspace <i className="bi bi-arrow-right"></i></Link>
+                  <Link to={homeFor(profile?.role)} className="btn btn-ink btn-lg">Open workspace <i className="bi bi-arrow-right"></i></Link>
                 ) : (
                   <Link to="/register" className="btn btn-ink btn-lg">Register as resident</Link>
                 )}
@@ -115,7 +160,7 @@ export default function Home() {
             <div className="col-lg-6">
               <div className="hero-figure">
                 <div className="sunburst"></div>
-                <img src="/images/clipart/filipino-hero.webp" alt="Mga Pilipino na may watawat ng Pilipinas" />
+                <img src="/images/clipart/filipino-hero.webp" alt="Mga Pilipino na may watawat ng Pilipinas" decoding="async" fetchPriority="high" />
               </div>
             </div>
           </div>
@@ -125,7 +170,7 @@ export default function Home() {
 
       {/* 2 · TRACKER — solid blue + kalesa */}
       <section id="tracker" className="screen screen-blue">
-        <img src="/images/clipart/kalesa.webp" alt="" className="clip clip-kalesa" aria-hidden="true" />
+        <img src="/images/clipart/kalesa.webp" alt="" className="clip clip-kalesa" aria-hidden="true" loading="lazy" decoding="async" />
         <div className="container position-relative">
           <div className="section-head">
             <span className="eyebrow">Track a request</span>
@@ -177,7 +222,7 @@ export default function Home() {
 
       {/* 3 · SERVICES — light + salakot */}
       <section id="services" className="screen screen-light">
-        <img src="/images/clipart/salakot.webp" alt="" className="clip clip-salakot" aria-hidden="true" />
+        <img src="/images/clipart/salakot.webp" alt="" className="clip clip-salakot" aria-hidden="true" loading="lazy" decoding="async" />
         <div className="container position-relative">
           <div className="section-head">
             <span className="eyebrow">Documents</span>
@@ -208,7 +253,7 @@ export default function Home() {
       </section>
 
       {/* 4 · TRANSPARENCY — volcano photo */}
-      <section id="transparency" className="screen screen-photo" style={{ backgroundImage: 'url(/images/bg/volcano.webp)' }}>
+      <LazyBgSection id="transparency" className="screen screen-photo" bg="/images/bg/volcano.webp">
         <div className="container">
           <div className="d-flex flex-wrap justify-content-between align-items-end gap-3 section-head" style={{ maxWidth: 'none' }}>
             <div style={{ maxWidth: 620 }}>
@@ -270,7 +315,7 @@ export default function Home() {
             </div>
           </div>
         </div>
-      </section>
+      </LazyBgSection>
 
       {/* 4b · CADENA QUOTE — Sen. Bam Aquino */}
       <section id="cadena" className="screen screen-quote">
@@ -278,7 +323,7 @@ export default function Home() {
           <div className="row align-items-center g-5">
             <div className="col-lg-5">
               <div className="quote-portrait">
-                <img src="/images/bam-aquino.webp" alt="Senator Bam Aquino" />
+                <img src="/images/bam-aquino.webp" alt="Senator Bam Aquino" loading="lazy" decoding="async" />
               </div>
               <div className="portrait-caption">
                 <strong>Sen. Paolo Benigno “Bam” Aquino IV</strong>
@@ -329,7 +374,7 @@ export default function Home() {
       </section>
 
       {/* 5 · PROJECTS — rice field photo */}
-      <section id="projects" className="screen screen-photo screen-photo-green" style={{ backgroundImage: 'url(/images/bg/ricefield.webp)' }}>
+      <LazyBgSection id="projects" className="screen screen-photo screen-photo-green" bg="/images/bg/ricefield.webp">
         <div className="container">
           <div className="section-head">
             <span className="eyebrow">Projects</span>
@@ -340,7 +385,7 @@ export default function Home() {
             {projects.map((p) => (
               <div className="col-md-6 col-lg-4" key={p.id}>
                 <div className="panel project-card">
-                  {p.image_url && <img src={p.image_url} alt={p.title} />}
+                  {p.image_url && <img src={p.image_url} alt={p.title} loading="lazy" decoding="async" />}
                   <div className="body">
                     <div className="d-flex justify-content-between gap-2">
                       <Pill tone={projectStatusMeta[p.status].tone}>{projectStatusMeta[p.status].label}</Pill>
@@ -348,6 +393,10 @@ export default function Home() {
                     </div>
                     <div className="d-flex flex-wrap gap-2">
                       <VerificationBadge status={p.verification_status} publicText />
+                      {(() => {
+                        const sched = projectScheduleInfo(p, now)
+                        return sched ? <Pill tone={sched.tone}>{sched.label}</Pill> : null
+                      })()}
                       {reportCounts.get(p.id) && <ReportCountChip open={reportCounts.get(p.id)!.open} total={reportCounts.get(p.id)!.total} />}
                     </div>
                     <h3>{p.title}</h3>
@@ -385,7 +434,7 @@ export default function Home() {
             />
           )}
         </div>
-      </section>
+      </LazyBgSection>
 
       {/* 6 · HOW IT WORKS — blue + group clipart */}
       <section id="how" className="screen screen-blue">
@@ -413,14 +462,14 @@ export default function Home() {
               </div>
             </div>
             <div className="col-lg-4 d-none d-lg-block">
-              <img src="/images/clipart/filipinos-group.webp" alt="" className="clip-group" aria-hidden="true" />
+              <img src="/images/clipart/filipinos-group.webp" alt="" className="clip-group" aria-hidden="true" loading="lazy" decoding="async" />
             </div>
           </div>
         </div>
       </section>
 
       {/* 7 · FAQ — church photo */}
-      <section id="faq" className="screen screen-photo" style={{ backgroundImage: 'url(/images/bg/church.webp)' }}>
+      <LazyBgSection id="faq" className="screen screen-photo" bg="/images/bg/church.webp">
         <div className="container" style={{ maxWidth: 820 }}>
           <div className="section-head">
             <span className="eyebrow">FAQ</span>
@@ -438,11 +487,11 @@ export default function Home() {
             ))}
           </div>
         </div>
-      </section>
+      </LazyBgSection>
 
       {/* 8 · CTA — dancers photo */}
       {!session && (
-        <section className="screen screen-photo screen-cta" style={{ backgroundImage: 'url(/images/bg/dancers.webp)' }}>
+        <LazyBgSection className="screen screen-photo screen-cta" bg="/images/bg/dancers.webp">
           <div className="container text-center">
             <span className="hero-kicker justify-content-center"><PhSun className="ph-sun" /> Para sa bawat taga-Talampas</span>
             <h2 className="cta-title">Handa ka na?</h2>
@@ -452,7 +501,7 @@ export default function Home() {
               <Link to="/login" className="btn btn-line btn-lg">Log in</Link>
             </div>
           </div>
-        </section>
+        </LazyBgSection>
       )}
     </>
   )

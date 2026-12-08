@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../auth/context'
 import { errMsg } from '../lib/format'
+import { compressImage } from '../lib/imageOpt'
 import { reportReasonLabel } from '../lib/projectChecklist'
 import { currentPosition, readPhotoMeta } from '../lib/projectFiles'
 import type { Project, ReportReason } from '../lib/types'
@@ -47,9 +48,9 @@ export default function ReportProjectModal({ project, onClose, onSent }: { proje
     try {
       let evidencePath: string | null = null
       if (photo) {
-        const ext = (photo.name.split('.').pop() || 'jpg').toLowerCase().slice(0, 5)
-        evidencePath = `${session.user.id}/${project.id}-${Date.now()}.${ext}`
-        const { error: upErr } = await supabase.storage.from('report-evidence').upload(evidencePath, photo, { contentType: photo.type || 'image/jpeg' })
+        const opt = await compressImage(photo, { maxSide: 1400, quality: 0.8 })
+        evidencePath = `${session.user.id}/${project.id}-${Date.now()}.${opt.ext}`
+        const { error: upErr } = await supabase.storage.from('report-evidence').upload(evidencePath, opt.blob, { contentType: opt.mimeType })
         if (upErr) throw upErr
       }
       const { error: dbErr } = await supabase.from('project_reports').insert({

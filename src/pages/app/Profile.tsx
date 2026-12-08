@@ -1,9 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
-import { profileIncomplete, useAuth } from '../../auth/context'
+import { profileIncomplete, STAFF_ROLES, useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
-import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, fmtDateTime, formatAddress, houseNoError, normalizePurok } from '../../lib/format'
+import { appTodayIso, useClock } from '../../lib/clock'
+import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, fmtDateTime, formatAddress, fullName, houseNoError, normalizePurok } from '../../lib/format'
+import { rememberAccount } from '../../lib/recent'
+import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
 import { extOf, signedUrl, uploadResidentFile } from '../../lib/storage'
 import type { Profile as ProfileT } from '../../lib/types'
 import { PageLoader, VerificationPill } from '../../components/ui'
@@ -42,7 +45,7 @@ export default function Profile() {
   const navigate = useNavigate()
 
   if (!profile) return <PageLoader />
-  return <ProfileForm key={profile.updated_at} profile={profile} providers={user?.app_metadata?.providers as string[] | undefined} setup={params.get('setup') === '1'} onSaved={refreshProfile} navigate={navigate} />
+  return <ProfileForm key={profile.id} profile={profile} providers={user?.app_metadata?.providers as string[] | undefined} setup={params.get('setup') === '1'} onSaved={refreshProfile} navigate={navigate} />
 }
 
 function ProfileForm({
@@ -58,10 +61,18 @@ function ProfileForm({
   onSaved: () => Promise<void>
   navigate: ReturnType<typeof useNavigate>
 }) {
+  const { now } = useClock()
   const [d, setD] = useState<Details>(() => toDetails(profile))
   const [savingDetails, setSavingDetails] = useState(false)
   const [detailsMsg, setDetailsMsg] = useState('')
   const [detailsErr, setDetailsErr] = useState('')
+  const [lastSyncedAt, setLastSyncedAt] = useState(profile.updated_at)
+
+  // Keep saved profile fields in sync when refreshed externally without unmounting ID/selfie uploads
+  if (profile.updated_at !== lastSyncedAt) {
+    setLastSyncedAt(profile.updated_at)
+    setD(toDetails(profile))
+  }
 
   const [idType, setIdType] = useState(profile.id_type ?? ID_TYPES[0])
   const [idNumber, setIdNumber] = useState(profile.id_number ?? '')
@@ -97,6 +108,7 @@ function ProfileForm({
     const p = r.parsed
     setOcrText(r.text.slice(0, 4000))
     if (p.idNumber && !idNumber.trim()) setIdNumber(p.idNumber)
+    if (p.idType && ID_TYPES.includes(p.idType)) setIdType(p.idType)
     const addr = addressToForm(p.address, PUROKS)
     let filled = 0
     if (!locked) {
@@ -135,8 +147,11 @@ function ProfileForm({
     setDetailsMsg('')
     if (!d.first_name.trim() || !d.last_name.trim()) return setDetailsErr('First and last name are required.')
     if (!d.birth_date) return setDetailsErr('Birth date is required.')
-    const age = ageFrom(d.birth_date)
+    const age = ageFrom(d.birth_date, now)
     if (age !== null && age < 15) return setDetailsErr('Residents must be at least 15 years old.')
+    if (d.mobile.trim() && !/^(\+63|0)9\d{2}[\s-]?\d{3}[\s-]?\d{4}$/.test(d.mobile.trim())) {
+      return setDetailsErr('Use a valid PH mobile number, e.g. 0917 123 4567.')
+    }
     const houseErr = houseNoError(d.street_address)
     if (houseErr) return setDetailsErr(houseErr + '.')
     if (!d.purok || !PUROKS.includes(d.purok)) return setDetailsErr('Select your purok (Purok 1–7).')
@@ -159,7 +174,22 @@ function ProfileForm({
     const { error } = await supabase.from('profiles').update(patch).eq('id', profile.id)
     setSavingDetails(false)
     if (error) return setDetailsErr(errMsg(error))
-    setDetailsMsg('Saved.')
+    if (profile.email) {
+      const updatedName = fullName({
+        first_name: locked ? profile.first_name : d.first_name.trim(),
+        middle_name: locked ? profile.middle_name : d.middle_name.trim() || null,
+        last_name: locked ? profile.last_name : d.last_name.trim(),
+        suffix: locked ? profile.suffix : d.suffix.trim() || null,
+      })
+      rememberAccount({
+        email: profile.email,
+        name: updatedName || profile.email,
+        staff: (STAFF_ROLES as readonly string[]).includes(profile.role),
+        role: profile.role,
+        avatar: profile.avatar_url,
+      })
+    }
+    setDetailsMsg('Details saved.')
     await onSaved()
     if (setup) navigate('/app/profile', { replace: true })
   }
@@ -185,6 +215,25 @@ function ProfileForm({
         })
         .eq('id', profile.id)
       if (error) throw error
+      const name = fullName(profile) || profile.email || 'Resident'
+      void sendEmailNotification({
+        toEmail: profile.email,
+        toName: name,
+        subject: '[OneSitio] ID Submitted for Verification',
+        title: 'Your ID submission was received',
+        message: 'Your valid ID and selfie have been forwarded to the Barangay Secretary. We will notify you once verification is complete.',
+        referenceCode: profile.resident_code,
+        status: 'Pending review',
+        actionPath: '/app/profile',
+      })
+      void sendAdminEmail({
+        subject: `[OneSitio] ID Verification Submitted: ${name}`,
+        title: 'Resident submitted ID for verification',
+        message: `${name} (${profile.resident_code ?? ''}) uploaded a ${idType} and selfie for review.`,
+        referenceCode: profile.resident_code,
+        status: 'Pending review',
+        actionPath: `/staff/residents/${profile.id}`,
+      })
       await onSaved()
     } catch (e) {
       setVerifyErr(errMsg(e))
@@ -231,7 +280,7 @@ function ProfileForm({
               </div>
               <div className="col-md-6">
                 <label className="form-label">Birth date</label>
-                <input type="date" className={`form-control ${d.birth_date ? '' : 'is-empty'}`} value={d.birth_date} onChange={(e) => set('birth_date', e.target.value)} disabled={locked} max={new Date().toISOString().slice(0, 10)} />
+                <input type="date" className={`form-control ${d.birth_date ? '' : 'is-empty'}`} value={d.birth_date} onChange={(e) => set('birth_date', e.target.value)} disabled={locked} max={appTodayIso()} />
               </div>
               <div className="col-md-6">
                 <label className="form-label">Civil status</label>

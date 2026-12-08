@@ -1,17 +1,21 @@
-import { fmtDate, fmtDateTime, peso, projectStatusMeta } from '../lib/format'
+import { useClock } from '../lib/clock'
+import { fmtDate, fmtDateTime, peso, projectScheduleInfo, projectStatusMeta } from '../lib/format'
 import { mapsLink, verdictMeta } from '../lib/projectChecklist'
 import type { Project, ProjectVerificationRow } from '../lib/types'
 import { Pill } from './ui'
 import { ReportCountChip, VerificationBadge } from './ProjectBits'
 
 export function ProjectSummary({ project: p, reports, publicText = false }: { project: Project; reports?: { open: number; total: number }; publicText?: boolean }) {
+  const { now } = useClock()
   const over = p.contract_amount != null && p.budget > 0 && p.contract_amount > p.budget
+  const sched = projectScheduleInfo(p, now)
   return (
     <div className="panel">
-      {p.image_url && <img src={p.image_url} alt={p.title} className="project-hero" />}
+      {p.image_url && <img src={p.image_url} alt={p.title} className="project-hero" loading="lazy" decoding="async" />}
       <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
         <Pill tone={projectStatusMeta[p.status].tone}>{projectStatusMeta[p.status].label}</Pill>
         <VerificationBadge status={p.verification_status} publicText={publicText} />
+        {sched && <Pill tone={sched.tone}>{sched.label}</Pill>}
         {reports && <ReportCountChip open={reports.open} total={reports.total} />}
       </div>
       <h1 className="h3 mb-1">{p.title}</h1>

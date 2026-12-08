@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
+import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
-import { errMsg, fmtDateTime, methodLabel, peso, requestStatusMeta } from '../../lib/format'
+import { useClock } from '../../lib/clock'
+import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
+import { errMsg, fmtDateTime, fullName, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
 import type { DocumentRequest, Payment, RequestEvent } from '../../lib/types'
-import { EmptyState, PageLoader, PaymentPill, RequestStatusPill } from '../../components/ui'
+import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
 import RequestStepper from '../../components/RequestStepper'
 import PayModal from '../../components/PayModal'
 
 export default function RequestDetail() {
   const { id } = useParams()
+  const { profile } = useAuth()
+  const { now } = useClock()
   const [req, setReq] = useState<DocumentRequest | null | undefined>(undefined)
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [payment, setPayment] = useState<Payment | null>(null)
@@ -89,6 +94,7 @@ export default function RequestDetail() {
   }
 
   const needsPayment = req.status === 'approved' && req.payment_status === 'unpaid' && Number(req.fee) > 0
+  const sla = requestSlaInfo(req, now)
 
   return (
     <>
@@ -102,7 +108,8 @@ export default function RequestDetail() {
           <h1 className="mt-1">{req.document_types?.name}</h1>
           <p className="page-sub">For {req.beneficiary_name} · {req.purpose}</p>
         </div>
-        <div className="d-flex gap-2">
+        <div className="d-flex flex-wrap gap-2">
+          {sla && <Pill tone={sla.tone}>{sla.label}</Pill>}
           <RequestStatusPill status={req.status} />
           <PaymentPill status={req.payment_status} fee={Number(req.fee)} />
         </div>
@@ -163,7 +170,7 @@ export default function RequestDetail() {
               {events.map((ev) => (
                 <li key={ev.id}>
                   <div className="t-title">{requestStatusMeta[ev.status].label}{ev.note ? ` — ${ev.note}` : ''}</div>
-                  <div className="t-meta">{fmtDateTime(ev.created_at)}</div>
+                  <div className="t-meta">{fmtDateTime(ev.created_at)} · {relativeTime(ev.created_at, now)}</div>
                 </li>
               ))}
             </ul>
@@ -200,7 +207,32 @@ export default function RequestDetail() {
         </div>
       </div>
 
-      <PayModal request={paying ? req : null} onClose={() => setPaying(false)} onPaid={load} />
+      <PayModal
+        request={paying ? req : null}
+        onClose={() => setPaying(false)}
+        onPaid={() => {
+          load()
+          const payerName = fullName(profile) || profile?.email || 'Resident'
+          void sendEmailNotification({
+            toEmail: profile?.email,
+            toName: payerName,
+            subject: `[OneSitio] Payment Confirmed · ${req.reference_code}`,
+            title: 'Payment received!',
+            message: `We received your online payment of ${peso(req.fee)} for ${req.document_types?.name ?? 'your document'}. Barangay staff will prepare it and notify you when it is ready for pickup.`,
+            referenceCode: req.reference_code,
+            status: 'Paid',
+            actionPath: `/app/requests/${req.id}`,
+          })
+          void sendAdminEmail({
+            subject: `[OneSitio] Online Payment Received · ${req.reference_code}`,
+            title: `Payment received for ${req.reference_code}`,
+            message: `${payerName} paid ${peso(req.fee)} online for ${req.document_types?.name ?? 'document'}. You can now prepare and mark it ready for pickup.`,
+            referenceCode: req.reference_code,
+            status: 'Paid',
+            actionPath: `/staff/requests?open=${req.id}`,
+          })
+        }}
+      />
     </>
   )
 }

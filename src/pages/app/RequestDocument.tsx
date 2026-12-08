@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { errMsg, fullName, peso } from '../../lib/format'
+import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
 import type { DocumentType, HouseholdMember } from '../../lib/types'
 import { PageLoader } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
@@ -60,10 +61,29 @@ export default function RequestDocument() {
         document_type: selected.code,
         purpose: purpose.trim(),
       })
-      .select('id')
+      .select('id, reference_code, beneficiary_name')
       .single()
     setSubmitting(false)
     if (insErr) return setError(errMsg(insErr))
+    const reqName = fullName(profile) || profile.email || 'Resident'
+    void sendEmailNotification({
+      toEmail: profile.email,
+      toName: reqName,
+      subject: `[OneSitio] Request Submitted · ${data.reference_code}`,
+      title: `${selected.name} request received`,
+      message: `Your request for ${selected.name} (for ${data.beneficiary_name}, purpose: ${purpose.trim()}) has been submitted. Fee: ${Number(selected.fee) === 0 ? 'Free' : peso(selected.fee)}.`,
+      referenceCode: data.reference_code,
+      status: 'Submitted',
+      actionPath: `/app/requests/${data.id}`,
+    })
+    void sendAdminEmail({
+      subject: `[OneSitio] New Request ${data.reference_code} · ${selected.name}`,
+      title: `New ${selected.name} request`,
+      message: `${reqName} requested ${selected.name} for ${data.beneficiary_name} (${purpose.trim()}).`,
+      referenceCode: data.reference_code,
+      status: 'Submitted',
+      actionPath: `/staff/requests?open=${data.id}`,
+    })
     navigate(`/app/requests/${data.id}`, { replace: true })
   }
 

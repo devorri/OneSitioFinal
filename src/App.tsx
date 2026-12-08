@@ -20,11 +20,13 @@ const Household = lazy(() => import('./pages/app/Household'))
 const Profile = lazy(() => import('./pages/app/Profile'))
 const StaffDashboard = lazy(() => import('./pages/staff/StaffDashboard'))
 const Residents = lazy(() => import('./pages/staff/Residents'))
+const ResidentDetail = lazy(() => import('./pages/staff/ResidentDetail'))
 const Requests = lazy(() => import('./pages/staff/Requests'))
 const Ledger = lazy(() => import('./pages/staff/Ledger'))
 const Projects = lazy(() => import('./pages/staff/Projects'))
 const ProjectWorkspace = lazy(() => import('./pages/staff/ProjectWorkspace'))
 const ProjectReports = lazy(() => import('./pages/staff/ProjectReports'))
+const AdminReports = lazy(() => import('./pages/staff/AdminReports'))
 const MyReports = lazy(() => import('./pages/app/MyReports'))
 const DpwhDashboard = lazy(() => import('./pages/dpwh/DpwhDashboard'))
 const DpwhReview = lazy(() => import('./pages/dpwh/DpwhReview'))
@@ -76,11 +78,13 @@ export default function App() {
         <Route path="/staff" element={<RequireStaff><AppLayout variant="staff" /></RequireStaff>}>
           <Route index element={<StaffDashboard />} />
           <Route path="residents" element={<Residents />} />
+          <Route path="residents/:id" element={<ResidentDetail />} />
           <Route path="requests" element={<Requests />} />
           <Route path="ledger" element={<Ledger />} />
           <Route path="projects" element={<Projects />} />
           <Route path="projects/:id" element={<ProjectWorkspace />} />
           <Route path="reports" element={<ProjectReports />} />
+          <Route path="logs" element={<AdminReports />} />
           <Route path="*" element={<NotFound />} />
         </Route>
 

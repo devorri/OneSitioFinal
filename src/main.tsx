@@ -4,12 +4,15 @@ import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import App from './App.tsx'
 import AuthProvider from './auth/AuthProvider'
+import ClockProvider from './lib/ClockProvider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>
       <AuthProvider>
-        <App />
+        <ClockProvider>
+          <App />
+        </ClockProvider>
       </AuthProvider>
     </BrowserRouter>
   </StrictMode>,

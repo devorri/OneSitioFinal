@@ -7,7 +7,16 @@
 //   { action: "verify", request_id }     → { status: "paid" | "pending" | "none" }
 // Requires the resident's Supabase login (Authorization: Bearer <jwt>).
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { adminClient, corsHeaders, findKey, json, paymongo, settleRow } from '../_shared/paymongo.ts'
+import {
+  adminClient,
+  corsHeaders,
+  findKey,
+  json,
+  paymongo,
+  settleRow,
+  type PaymongoCheckoutResponse,
+  type PaymongoIntentResponse,
+} from '../_shared/paymongo.ts'
 
 // How long a QR stays valid. PayMongo allows 60–9000 s (default 1800).
 const QR_EXPIRY_SECONDS = 900
@@ -74,7 +83,8 @@ Deno.serve(async (req) => {
     const fee = Number(r.fee)
     if (!(fee > 0)) return json({ error: 'This document is free.' }, 409)
     const centavos = Math.round(fee * 100)
-    const docName = (r as any).document_types?.name ?? 'Barangay document'
+    const docRelation = (r as { document_types?: { name?: string } | { name?: string }[] | null }).document_types
+    const docName = (Array.isArray(docRelation) ? docRelation[0]?.name : docRelation?.name) ?? 'Barangay document'
 
     // ---------------- qr: dynamic QR Ph inside OneSitio ----------------
     if (action === 'qr') {
@@ -102,7 +112,7 @@ Deno.serve(async (req) => {
       }
 
       // 1. payment intent (QR Ph only)
-      const pi = await paymongo('/payment_intents', {
+      const pi = await paymongo<PaymongoIntentResponse>('/payment_intents', {
         method: 'POST',
         body: {
           data: {
@@ -118,16 +128,16 @@ Deno.serve(async (req) => {
         },
       })
       const intentId: string = pi.data.id
-      const clientKey: string = pi.data.attributes.client_key
+      const clientKey: string = pi.data.attributes.client_key ?? ''
 
       // 2. QR Ph payment method
-      const pm = await paymongo('/payment_methods', {
+      const pm = await paymongo<{ data: { id: string } }>('/payment_methods', {
         method: 'POST',
         body: { data: { attributes: { type: 'qrph', expiry_seconds: QR_EXPIRY_SECONDS } } },
       })
 
       // 3. attach → response carries the QR image
-      const attached = await paymongo(`/payment_intents/${intentId}/attach`, {
+      const attached = await paymongo<PaymongoIntentResponse>(`/payment_intents/${intentId}/attach`, {
         method: 'POST',
         body: { data: { attributes: { payment_method: pm.data.id, client_key: clientKey } } },
       })
@@ -167,7 +177,7 @@ Deno.serve(async (req) => {
 
     // ---------------- create: hosted checkout page (GCash, Maya, card) ----------------
     const site = allowedOrigin(req.headers.get('Origin'))
-    const cs = await paymongo('/checkout_sessions', {
+    const cs = await paymongo<PaymongoCheckoutResponse>('/checkout_sessions', {
       method: 'POST',
       body: {
         data: {
@@ -196,7 +206,7 @@ Deno.serve(async (req) => {
     })
 
     const id: string = cs.data.id
-    const checkoutUrl: string = cs.data.attributes.checkout_url
+    const checkoutUrl: string = cs.data.attributes.checkout_url ?? ''
     const { error: insErr } = await admin.from('paymongo_checkouts').insert({
       id,
       kind: 'checkout',

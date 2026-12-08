@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
-import { useAuth } from '../auth/context'
+import { homeFor, useAuth } from '../auth/context'
 import { errMsg } from '../lib/format'
 import { PageLoader } from '../components/ui'
 import PasswordField from '../components/PasswordField'
 import { passwordError } from '../lib/password'
 
 export default function ResetPassword() {
-  const { session, loading } = useAuth()
+  const { session, profile, loading } = useAuth()
   const navigate = useNavigate()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -36,7 +36,7 @@ export default function ResetPassword() {
     const { error: err } = await supabase.auth.updateUser({ password })
     setSaving(false)
     if (err) return setError(errMsg(err))
-    navigate('/app', { replace: true })
+    navigate(homeFor(profile?.role), { replace: true })
   }
 
   return (

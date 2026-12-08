@@ -3,6 +3,7 @@ export interface RecentAccount {
   email: string
   name: string
   staff: boolean
+  role?: string | null
   avatar?: string | null
 }
 

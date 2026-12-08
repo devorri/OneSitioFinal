@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import Lenis from 'lenis'
 import 'lenis/dist/lenis.css'
-import { useAuth } from '../auth/context'
-import { LiveClock } from '../components/ui'
+import { homeFor, useAuth } from '../auth/context'
+import { useClock } from '../lib/clock'
+import DateSimulator from '../components/DateSimulator'
 
 const NAV = [
   { id: 'home', label: 'Home' },
@@ -74,7 +75,8 @@ function useActiveSection(enabled: boolean) {
 }
 
 export default function PublicLayout() {
-  const { session, isStaff } = useAuth()
+  const { session, profile } = useAuth()
+  const { now } = useClock()
   const location = useLocation()
   const onHome = location.pathname === '/'
   const [menuOpen, setMenuOpen] = useState(false)
@@ -105,9 +107,9 @@ export default function PublicLayout() {
           </nav>
 
           <div className="d-flex align-items-center gap-2">
-            <LiveClock className="d-none d-xxl-inline-flex" />
+            <DateSimulator className="d-none d-xxl-inline-flex" />
             {session ? (
-              <Link to={isStaff ? '/staff' : '/app'} className="btn btn-ink btn-sm">
+              <Link to={homeFor(profile?.role)} className="btn btn-ink btn-sm">
                 Open workspace <i className="bi bi-arrow-right"></i>
               </Link>
             ) : (
@@ -171,7 +173,7 @@ export default function PublicLayout() {
             </div>
           </div>
           <div className="footer-bottom">
-            <span>© 2026 OneSitio · Sangguniang Barangay ng Talampas</span>
+            <span>© {now.getFullYear()} OneSitio · Sangguniang Barangay ng Talampas</span>
             <span>A student project inspired by the CADENA Act (SB 1506). Not an official government service.</span>
           </div>
         </div>
