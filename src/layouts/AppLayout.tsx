@@ -76,6 +76,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
 
   const residentNav: NavItem[] = [
     { to: '/app', label: 'Overview', icon: 'bi-house', end: true },
+    { to: '/app/announcements', label: 'Announcements', icon: 'bi-megaphone' },
     { to: '/app/request', label: 'Request a document', icon: 'bi-file-earmark-plus' },
     { to: '/app/requests', label: 'My requests', icon: 'bi-list-check', count: counts.readyOrPay },
     { to: '/app/concerns', label: 'Community concerns', icon: 'bi-life-preserver' },
@@ -86,6 +87,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
 
   const staffNav: NavItem[] = [
     { to: '/admin', label: 'Overview', icon: 'bi-speedometer2', end: true },
+    { to: '/admin/users', label: 'Users', icon: 'bi-person-lines-fill' },
     { to: '/admin/residents', label: 'Residents & IDs', icon: 'bi-people', count: counts.verifications },
     { to: '/admin/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
     { to: '/admin/concerns', label: 'Community concerns', icon: 'bi-life-preserver', count: counts.concerns },

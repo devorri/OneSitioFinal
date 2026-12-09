@@ -22,6 +22,7 @@ const Household = lazy(() => import('./pages/app/Household'))
 const Profile = lazy(() => import('./pages/app/Profile'))
 const StaffDashboard = lazy(() => import('./pages/staff/StaffDashboard'))
 const Residents = lazy(() => import('./pages/staff/Residents'))
+const Users = lazy(() => import('./pages/staff/Users'))
 const ResidentDetail = lazy(() => import('./pages/staff/ResidentDetail'))
 const Requests = lazy(() => import('./pages/staff/Requests'))
 const Ledger = lazy(() => import('./pages/staff/Ledger'))
@@ -30,6 +31,7 @@ const ProjectWorkspace = lazy(() => import('./pages/staff/ProjectWorkspace'))
 const ProjectReports = lazy(() => import('./pages/staff/ProjectReports'))
 const AdminReports = lazy(() => import('./pages/staff/AdminReports'))
 const MyReports = lazy(() => import('./pages/app/MyReports'))
+const ResidentAnnouncements = lazy(() => import('./pages/app/Announcements'))
 const ResidentConcerns = lazy(() => import('./pages/app/Concerns'))
 const Announcements = lazy(() => import('./pages/staff/Announcements'))
 const StaffConcerns = lazy(() => import('./pages/staff/Concerns'))
@@ -113,6 +115,7 @@ export default function App() {
           <Route path="requests" element={<MyRequests />} />
           <Route path="requests/:id" element={<RequestDetail />} />
           <Route path="household" element={<Household />} />
+          <Route path="announcements" element={<ResidentAnnouncements />} />
           <Route path="concerns" element={<ResidentConcerns />} />
           <Route path="reports" element={<MyReports />} />
           <Route path="profile" element={<Profile />} />
@@ -122,6 +125,7 @@ export default function App() {
         <Route path="/admin" element={<RequireStaff><AppLayout variant="staff" /></RequireStaff>}>
           <Route index element={<StaffDashboard />} />
           <Route path="residents" element={<Residents />} />
+          <Route path="users" element={<Users />} />
           <Route path="residents/:id" element={<ResidentDetail />} />
           <Route path="requests" element={<Requests />} />
           <Route path="ledger" element={<Ledger />} />

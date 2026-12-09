@@ -207,7 +207,6 @@ export const ID_TYPES = [
   'UMID',
   "Driver's License (LTO)",
   'Postal ID',
-  'Student ID (ages 15–17)',
   'Senior Citizen ID',
   'Philippine Passport',
 ]

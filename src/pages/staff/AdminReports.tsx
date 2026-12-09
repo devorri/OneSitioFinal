@@ -43,7 +43,7 @@ import { Pagination, usePagination } from '../../components/Pagination'
 import { EmptyState, PageLoader, Pill, VerificationPill } from '../../components/ui'
 
 type Tab = 'summary' | 'logs' | 'payments' | 'catalog' | 'settings'
-type RangeKey = 'all' | 'today' | '7d' | '30d' | 'month' | 'year'
+type RangeKey = 'all' | 'today' | '7d' | '30d' | 'month' | 'year' | 'custom'
 type LogCategory = 'all' | 'request' | 'payment' | 'verification' | 'concern' | 'ledger' | 'dpwh' | 'report'
 
 interface AuditEntry {
@@ -77,9 +77,29 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
   URL.revokeObjectURL(url)
 }
 
-function inRange(iso: string | null | undefined, range: RangeKey, now: Date): boolean {
+function inRange(
+  iso: string | null | undefined,
+  range: RangeKey,
+  now: Date,
+  dateFrom?: string,
+  dateTo?: string,
+): boolean {
   if (!iso || range === 'all') return true
   const t = new Date(iso).getTime()
+  if (range === 'custom') {
+    if (dateFrom) {
+      const [y, m, d] = dateFrom.split('-').map(Number)
+      const start = new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+      if (t < start) return false
+    }
+    const endDate = dateTo || dateFrom
+    if (endDate) {
+      const [y, m, d] = endDate.split('-').map(Number)
+      const end = new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+      if (t > end) return false
+    }
+    return true
+  }
   const nowMs = now.getTime()
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   if (range === 'today') return t >= startOfToday && t <= nowMs + 86_400_000
@@ -106,6 +126,8 @@ export default function AdminReports() {
     initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : initialUserParam ? 'logs' : 'summary',
   )
   const [range, setRange] = useState<RangeKey>('all')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [logCat, setLogCat] = useState<LogCategory>('all')
   const [q, setQ] = useState('')
   const [selectedUserId, setSelectedUserId] = useState<string>(initialUserParam)
@@ -190,10 +212,10 @@ export default function AdminReports() {
   )
 
   // Filtered datasets by selected date range
-  const fRequests = useMemo(() => requests.filter((r) => inRange(r.created_at, range, now)), [requests, range, now])
-  const fPayments = useMemo(() => payments.filter((p) => inRange(p.created_at, range, now)), [payments, range, now])
-  const fBlocks = useMemo(() => blocks.filter((b) => inRange(b.created_at, range, now)), [blocks, range, now])
-  const fReports = useMemo(() => reports.filter((r) => inRange(r.created_at, range, now)), [reports, range, now])
+  const fRequests = useMemo(() => requests.filter((r) => inRange(r.created_at, range, now, dateFrom, dateTo)), [requests, range, now, dateFrom, dateTo])
+  const fPayments = useMemo(() => payments.filter((p) => inRange(p.created_at, range, now, dateFrom, dateTo)), [payments, range, now, dateFrom, dateTo])
+  const fBlocks = useMemo(() => blocks.filter((b) => inRange(b.created_at, range, now, dateFrom, dateTo)), [blocks, range, now, dateFrom, dateTo])
+  const fReports = useMemo(() => reports.filter((r) => inRange(r.created_at, range, now, dateFrom, dateTo)), [reports, range, now, dateFrom, dateTo])
   const residents = useMemo(() => profiles.filter((p) => p.role === 'resident'), [profiles])
 
   // Unified transaction & audit log
@@ -367,7 +389,7 @@ export default function AdminReports() {
   const filteredLogs = useMemo(() => {
     const term = q.trim().toLowerCase()
     return allLogs.filter((l) => {
-      if (!inRange(l.at, range, now)) return false
+      if (!inRange(l.at, range, now, dateFrom, dateTo)) return false
       if (logCat !== 'all' && l.category !== logCat) return false
       if (selectedUserId && !l.userIds.includes(selectedUserId)) return false
       if (!term) return true
@@ -379,7 +401,7 @@ export default function AdminReports() {
         .join(' ')
       return `${l.title} ${l.detail} ${l.actor} ${l.reference} ${l.category} ${involvedText}`.toLowerCase().includes(term)
     })
-  }, [allLogs, range, now, logCat, selectedUserId, q, profileMap])
+  }, [allLogs, range, now, dateFrom, dateTo, logCat, selectedUserId, q, profileMap])
 
   const filteredPayments = useMemo(() => {
     const term = q.trim().toLowerCase()
@@ -431,10 +453,15 @@ export default function AdminReports() {
   }))
   const maxPurok = Math.max(1, ...byPurok.map((x) => x.count))
 
+  const rangeSlug =
+    range === 'custom'
+      ? [dateFrom || 'start', dateTo || dateFrom || 'end'].join('_to_')
+      : range
+
   const exportLogsCsv = () => {
     const slug = selectedUser ? `-${(selectedUser.resident_code || selectedUser.id.slice(0, 8)).toLowerCase()}` : ''
     downloadCsv(
-      `onesitio-transaction-logs${slug}-${range}.csv`,
+      `onesitio-transaction-logs${slug}-${rangeSlug}.csv`,
       ['Date/Time', 'Category', 'Title', 'Details', 'Actor', 'Reference', 'Amount (PHP)'],
       filteredLogs.map((l) => [fmtDateTime(l.at), l.category, l.title, l.detail, l.actor, l.reference, l.amount ?? '']),
     )
@@ -442,7 +469,7 @@ export default function AdminReports() {
 
   const exportPaymentsCsv = () => {
     downloadCsv(
-      `onesitio-payments-${range}.csv`,
+      `onesitio-payments-${rangeSlug}.csv`,
       ['Date/Time', 'Reference No.', 'Request Ref', 'Document', 'Resident', 'Method', 'Amount (PHP)'],
       filteredPayments.map((pay) => {
         const r = requestMap.get(pay.request_id)
@@ -487,15 +514,73 @@ export default function AdminReports() {
           <h1>Logs &amp; reports</h1>
           <p className="page-sub">Complete transaction audit trail, financial &amp; purok reports, payment receipts, and document fees.</p>
         </div>
-        <div className="d-flex flex-wrap gap-2 no-print">
-          <select className="form-select form-select-sm" style={{ width: 'auto' }} value={range} onChange={(e) => setRange(e.target.value as RangeKey)} aria-label="Date range">
+        <div className="d-flex flex-wrap align-items-center gap-2 no-print">
+          <select
+            className="form-select form-select-sm"
+            style={{ width: 'auto' }}
+            value={range}
+            onChange={(e) => {
+              const next = e.target.value as RangeKey
+              setRange(next)
+              if (next !== 'custom') {
+                setDateFrom('')
+                setDateTo('')
+              }
+            }}
+            aria-label="Date range"
+          >
             <option value="all">All time</option>
             <option value="today">Today</option>
             <option value="7d">Last 7 days</option>
             <option value="30d">Last 30 days</option>
             <option value="month">This month</option>
             <option value="year">This year</option>
+            <option value="custom">Custom date…</option>
           </select>
+          <div className="d-flex align-items-center gap-1">
+            <input
+              type="date"
+              className="form-control form-control-sm"
+              style={{ width: 'auto' }}
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => {
+                setDateFrom(e.target.value)
+                setRange(e.target.value || dateTo ? 'custom' : 'all')
+              }}
+              title="From date (pick just this date to filter a single day)"
+              aria-label="From date"
+            />
+            <span className="small text-muted">to</span>
+            <input
+              type="date"
+              className="form-control form-control-sm"
+              style={{ width: 'auto' }}
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => {
+                setDateTo(e.target.value)
+                setRange(dateFrom || e.target.value ? 'custom' : 'all')
+              }}
+              title="To date (optional — leave blank for single day)"
+              aria-label="To date"
+            />
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                className="btn btn-line btn-sm"
+                onClick={() => {
+                  setDateFrom('')
+                  setDateTo('')
+                  setRange('all')
+                }}
+                title="Clear custom dates"
+                aria-label="Clear custom dates"
+              >
+                <i className="bi bi-x"></i>
+              </button>
+            )}
+          </div>
           <button type="button" className="btn btn-line btn-sm" onClick={() => window.print()}>
             <i className="bi bi-printer"></i> Print report
           </button>

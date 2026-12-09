@@ -80,9 +80,6 @@ export function detectIdType(raw: string): string {
   if (/SENIOR\s+CITIZEN|OSCA/.test(u)) {
     return 'Senior Citizen ID'
   }
-  if (/STUDENT\s+(ID|NO|NUMBER)|SCHOOL\s+ID|LRN\b|GRADE\s+\d|UNIVERSITY|COLLEGE|HIGH\s+SCHOOL/.test(u)) {
-    return 'Student ID (ages 15–17)'
-  }
   return ''
 }
 

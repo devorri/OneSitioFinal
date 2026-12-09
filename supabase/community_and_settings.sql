@@ -1061,3 +1061,15 @@ begin
 end $$;
 
 grant execute on function public.record_cash_payment(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 12. ENSURE SERVICE_ROLE GRANTS FOR EDGE FUNCTIONS
+--     Fixes "permission denied for table ..." in paymongo-checkout,
+--     paymongo-webhook, ai-verify-id, and forgot-password-otp.
+-- ---------------------------------------------------------------------
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant all on sequences to service_role;

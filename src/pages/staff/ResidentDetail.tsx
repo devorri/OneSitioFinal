@@ -29,9 +29,7 @@ import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill, Verificat
 
 const ROLES: { value: Role; label: string }[] = [
   { value: 'resident', label: 'Resident' },
-  { value: 'secretary', label: 'Barangay Secretary (Admin)' },
-  { value: 'captain', label: 'Punong Barangay / Captain (Admin)' },
-  { value: 'admin', label: 'Barangay Admin' },
+  { value: 'admin', label: 'Barangay Admin (Captain / Secretary)' },
   { value: 'dpwh', label: 'DPWH Verifier' },
 ]
 
@@ -76,7 +74,7 @@ export default function ResidentDetail() {
     const reqList = (r.data as DocumentRequest[]) ?? []
     setResident(prof)
     if (prof) {
-      setRoleVal(prof.role)
+      setRoleVal(prof.role === 'secretary' || prof.role === 'captain' || prof.role === 'treasurer' ? 'admin' : prof.role)
       const [a, b] = await Promise.all([signedUrl(prof.id_image_path), signedUrl(prof.selfie_path)])
       setIdUrl(a)
       setSelfieUrl(b)
