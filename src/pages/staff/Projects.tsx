@@ -9,7 +9,7 @@ import { FUND_SOURCES, PROCUREMENT_MODES } from '../../lib/projectChecklist'
 import { currentPosition } from '../../lib/projectFiles'
 import { loadReportCounts } from '../../lib/useProject'
 import { useRealtimeTables } from '../../lib/realtime'
-import type { Project, ProjectStatus } from '../../lib/types'
+import type { FundSummary, Project, ProjectStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
 import { Pagination, usePagination } from '../../components/Pagination'
 import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits'
@@ -121,7 +121,7 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
     description: project?.description ?? '',
     budget: String(project?.budget ?? ''),
     contract_amount: project?.contract_amount != null ? String(project.contract_amount) : '',
-    fund_source: project?.fund_source ?? '',
+    fund_source: project?.fund_source ?? '20% Development Fund',
     procurement_mode: project?.procurement_mode ?? '',
     philgeps_ref: project?.philgeps_ref ?? '',
     contractor: project?.contractor ?? '',
@@ -133,11 +133,42 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
     end_date: project?.end_date ?? '',
   })
   const [image, setImage] = useState<File | null>(null)
+  const [funds, setFunds] = useState<FundSummary[] | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    let cancelled = false
+    supabase
+      .from('fund_summary')
+      .select('*')
+      .then(({ data }) => {
+        if (!cancelled) setFunds((data as FundSummary[]) ?? [])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
   const locked = project && (project.verification_status === 'verified' || project.verification_status === 'submitted')
+
+  // Compute maximum usable budget from the live ledger fund balance
+  const devBal = Math.max(0, Number(funds?.find((x) => x.fund === 'development')?.balance ?? 0))
+  const genBal = Math.max(0, Number(funds?.find((x) => x.fund === 'general')?.balance ?? 0))
+  const totalBal = Math.max(0, (funds ?? []).reduce((s, x) => s + Number(x.balance ?? 0), 0))
+  const srcLower = f.fund_source.trim().toLowerCase()
+  const activePool = srcLower.includes('development')
+    ? { label: '20% Development Fund', max: devBal }
+    : srcLower.includes('general')
+      ? { label: 'General Fund', max: genBal }
+      : { label: 'Available Barangay Funds', max: totalBal }
+
+  const budgetVal = Number(f.budget) || 0
+  const contractVal = f.contract_amount.trim() === '' ? null : Number(f.contract_amount)
+  const overFund = funds !== null && budgetVal > activePool.max
+  const overBudget = contractVal != null && budgetVal > 0 && contractVal > budgetVal
+  const remainingAfter = activePool.max - budgetVal
 
   const useHere = async () => {
     try {
@@ -152,8 +183,15 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
     e?.preventDefault()
     if (!f.title.trim()) return setError('Title is required.')
     const num = (s: string) => (s.trim() === '' ? null : Number(s))
+    const budget = Number(f.budget) || 0
+    if (budget <= 0) {
+      return setError('Approved budget (ABC) must be greater than ₱0.')
+    }
+    if (funds !== null && budget > activePool.max) {
+      return setError(`Approved budget (${peso(budget)}) cannot exceed the available ${activePool.label} balance (${peso(activePool.max)}).`)
+    }
     const contract = num(f.contract_amount)
-    if (contract != null && Number(f.budget) > 0 && contract > Number(f.budget)) {
+    if (contract != null && budget > 0 && contract > budget) {
       return setError('Contract amount cannot be higher than the approved budget (ABC).')
     }
     setSaving(true)
@@ -215,7 +253,7 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
       footer={
         <>
           <button type="button" className="btn btn-line" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn btn-ink" onClick={() => save()} disabled={saving}>Save project</button>
+          <button type="button" className="btn btn-ink" onClick={() => save()} disabled={saving || overFund || overBudget}>Save project</button>
         </>
       }
     >
@@ -264,13 +302,58 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
         <div className="col-12 form-text mt-0">Site coordinates let DPWH see how far each photo was taken from the project.</div>
 
         <div className="col-12 form-section">Budget & procurement</div>
+        {funds !== null && (
+          <div className="col-12">
+            <div className={`note ${overFund ? 'note-bad' : ''} py-2`}>
+              <i className={`bi ${overFund ? 'bi-exclamation-octagon-fill' : 'bi-wallet2'}`}></i>
+              <div className="small">
+                <div>
+                  <strong>Max usable ({activePool.label}):</strong> <strong className="mono">{peso(activePool.max)}</strong>
+                  {' · '}
+                  <span className="text-muted">20% Dev Fund: {peso(devBal)} · General Fund: {peso(genBal)}</span>
+                </div>
+                {budgetVal > 0 && (
+                  <div className={overFund ? 'text-danger fw-semibold mt-1' : 'text-muted mt-1'}>
+                    {overFund
+                      ? `Exceeds available ${activePool.label} by ${peso(budgetVal - activePool.max)} — lower the budget or post a fund allocation on the Ledger first.`
+                      : `Remaining ${activePool.label} after this project: ${peso(remainingAfter)}`}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
         <div className="col-md-4">
           <label className="form-label">Approved budget / ABC (₱)</label>
-          <input type="number" min="0" className="form-control" value={f.budget} onChange={(e) => set('budget', e.target.value)} />
+          <input
+            type="number"
+            min="0"
+            max={funds !== null ? activePool.max : undefined}
+            className={`form-control ${overFund ? 'is-invalid' : ''}`}
+            value={f.budget}
+            onChange={(e) => set('budget', e.target.value)}
+            placeholder={funds !== null ? `Max ${peso(activePool.max)}` : '0'}
+          />
+          {funds !== null && (
+            <div className="form-text">Up to {peso(activePool.max)}</div>
+          )}
         </div>
         <div className="col-md-4">
           <label className="form-label">Contract amount (₱)</label>
-          <input type="number" min="0" className="form-control" value={f.contract_amount} onChange={(e) => set('contract_amount', e.target.value)} placeholder="After award" />
+          <input
+            type="number"
+            min="0"
+            max={budgetVal > 0 ? budgetVal : undefined}
+            className={`form-control ${overBudget ? 'is-invalid' : ''}`}
+            value={f.contract_amount}
+            onChange={(e) => set('contract_amount', e.target.value)}
+            placeholder="After award"
+          />
+          {budgetVal > 0 && (
+            <div className={`form-text ${overBudget ? 'text-danger' : ''}`}>
+              {overBudget ? `Exceeds ABC by ${peso((contractVal ?? 0) - budgetVal)}` : `Cannot exceed ${peso(budgetVal)}`}
+            </div>
+          )}
         </div>
         <div className="col-md-4">
           <label className="form-label">Source of fund</label>

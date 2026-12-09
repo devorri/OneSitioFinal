@@ -182,7 +182,7 @@ begin
     select p.id, 'announcement', v_tone,
            'Barangay ' || initcap(new.category) || ': ' || new.title,
            left(new.body, 160),
-           '/app',
+           '/app/announcements',
            public.app_now()
       from public.profiles p
      where p.role::text = 'resident';

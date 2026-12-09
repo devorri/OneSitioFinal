@@ -205,13 +205,22 @@ export default function Home() {
         </div>
       </section>
 
+      {/* 2B · ANNOUNCEMENTS — dedicated public advisories section */}
+      <section id="announcements" className="screen screen-light">
+        <div className="container position-relative">
+          <div className="section-head">
+            <span className="eyebrow">Barangay Advisories</span>
+            <h2>Mga Anunsyo at Paalala</h2>
+            <p>Opisyal na abiso, medical mission, ayuda schedule, at emergency alert mula sa Sangguniang Barangay ng Talampas.</p>
+          </div>
+          <AnnouncementsFeed limit={6} showEmpty />
+        </div>
+      </section>
+
       {/* 3 · SERVICES — light + salakot */}
       <section id="services" className="screen screen-light">
         <img src="/images/clipart/salakot.webp" alt="" className="clip clip-salakot" aria-hidden="true" loading="lazy" decoding="async" />
         <div className="container position-relative">
-          <div className="mb-5">
-            <AnnouncementsFeed limit={3} />
-          </div>
           <div className="section-head">
             <span className="eyebrow">Documents</span>
             <h2>Mga dokumentong puwedeng i-request online</h2>

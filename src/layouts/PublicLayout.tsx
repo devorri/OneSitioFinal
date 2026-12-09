@@ -10,6 +10,7 @@ import DateSimulator from '../components/DateSimulator'
 const NAV = [
   { id: 'home', label: 'Home' },
   { id: 'tracker', label: 'Track' },
+  { id: 'announcements', label: 'Announcements' },
   { id: 'services', label: 'Services' },
   { id: 'transparency', label: 'Transparency' },
   { id: 'cadena', label: 'CADENA' },

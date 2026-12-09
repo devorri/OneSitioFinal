@@ -6,7 +6,15 @@ import { announcementCategoryMeta } from '../lib/settings'
 import type { Announcement } from '../lib/types'
 import { Pill } from './ui'
 
-export default function AnnouncementsFeed({ limit = 3, compact = false }: { limit?: number; compact?: boolean }) {
+export default function AnnouncementsFeed({
+  limit = 3,
+  compact = false,
+  showEmpty = false,
+}: {
+  limit?: number
+  compact?: boolean
+  showEmpty?: boolean
+}) {
   const { now } = useClock()
   const [rows, setRows] = useState<Announcement[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -43,7 +51,16 @@ export default function AnnouncementsFeed({ limit = 3, compact = false }: { limi
   // Hide announcements whose expiry date has passed (respects simulated clock!)
   const active = rows.filter((a) => !a.expires_at || new Date(a.expires_at).getTime() >= now.getTime()).slice(0, limit)
 
-  if (!loaded || active.length === 0) return null
+  if (!loaded) return null
+  if (active.length === 0) {
+    if (!showEmpty) return null
+    return (
+      <div className={compact ? 'small text-muted py-2' : 'panel text-center py-4 text-muted small'}>
+        <i className="bi bi-megaphone me-2"></i>
+        No active barangay announcements right now. Official advisories will appear here in real time.
+      </div>
+    )
+  }
 
   return (
     <div className={compact ? 'd-grid gap-2 mb-4' : 'row g-3'}>

@@ -76,7 +76,14 @@ export default function Dashboard() {
       )}
 
       <VerificationNotice profile={profile} />
-      <AnnouncementsFeed limit={2} compact />
+
+      <div className="panel mb-4">
+        <div className="panel-head">
+          <h2><i className="bi bi-megaphone me-2"></i>Barangay announcements</h2>
+          <Link to="/app/announcements" className="small">View all</Link>
+        </div>
+        <AnnouncementsFeed limit={3} compact showEmpty />
+      </div>
 
       <div className="row g-3 mb-4">
         <div className="col-md-4">
