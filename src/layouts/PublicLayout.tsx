@@ -96,7 +96,7 @@ export default function PublicLayout() {
             <img src="/images/talampas-logo.png" alt="Barangay Talampas seal" />
             <span>
               <span className="brand-name d-block">OneSitio</span>
-              <span className="brand-sub d-none d-sm-block">Barangay Talampas, Bustos, Bulacan</span>
+              <span className="brand-sub d-none d-sm-block d-xl-none d-xxl-block">Barangay Talampas, Bustos, Bulacan</span>
             </span>
           </Link>
 
@@ -109,16 +109,16 @@ export default function PublicLayout() {
             <NavLink to="/transparency" className="d-xl-none">Full ledger</NavLink>
           </nav>
 
-          <div className="d-flex align-items-center gap-2">
+          <div className="d-flex align-items-center gap-2 flex-shrink-0">
             <DateSimulator className="d-none d-xxl-inline-flex" />
             {session ? (
-              <Link to={homeFor(profile?.role)} className="btn btn-ink btn-sm">
+              <Link to={homeFor(profile?.role)} className="btn btn-ink btn-sm text-nowrap">
                 Open workspace <i className="bi bi-arrow-right"></i>
               </Link>
             ) : (
               <>
-                <Link to="/login" className="btn btn-ghost btn-sm">Log in</Link>
-                <Link to="/register" className="btn btn-ink btn-sm">Register</Link>
+                <Link to="/login" className="btn btn-ghost btn-sm text-nowrap">Log in</Link>
+                <Link to="/register" className="btn btn-ink btn-sm text-nowrap">Register</Link>
               </>
             )}
             <button
