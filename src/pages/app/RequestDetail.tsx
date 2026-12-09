@@ -23,6 +23,7 @@ export default function RequestDetail() {
   const [payment, setPayment] = useState<Payment | null>(null)
   const [paying, setPaying] = useState(false)
   const [cashModal, setCashModal] = useState(false)
+  const [selectingCash, setSelectingCash] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const [params, setParams] = useSearchParams()
@@ -99,6 +100,28 @@ export default function RequestDetail() {
     load()
   }
 
+  const confirmCashOption = async () => {
+    setSelectingCash(true)
+    setError('')
+    const { error: rpcErr } = await supabase.rpc('select_cash_payment', { p_request_id: req.id })
+    setSelectingCash(false)
+    if (rpcErr) {
+      setError(errMsg(rpcErr))
+      return
+    }
+    const payerName = fullName(profile) || profile?.email || 'Resident'
+    void sendAdminEmail({
+      subject: `[OneSitio] Walk-in Cash Pending · ${req.reference_code}`,
+      title: `Resident chose walk-in cash for ${req.reference_code}`,
+      message: `${payerName} selected cash payment (${peso(req.fee)}) at Barangay Talampas Hall for ${req.document_types?.name ?? 'document'}. Record payment when they pay at the counter.`,
+      referenceCode: req.reference_code,
+      status: 'Cash pending (at Hall)',
+      actionPath: `/admin/requests?open=${req.id}`,
+    })
+    await load()
+  }
+
+  const isCashPending = req.status === 'approved' && req.payment_status === 'cash_pending' && Number(req.fee) > 0
   const needsPayment = req.status === 'approved' && req.payment_status === 'unpaid' && Number(req.fee) > 0
   const sla = requestSlaInfo(req, now)
 
@@ -144,7 +167,7 @@ export default function RequestDetail() {
         <div className="note note-warn mb-4 flex-wrap">
           <i className="bi bi-wallet2"></i>
           <span className="flex-grow-1">
-            Approved! Pay <strong>{peso(req.fee)}</strong> online via QR Ph / GCash / Maya (instantly marked <strong>Ready for pickup</strong>), or pay in cash at the Barangay Hall.
+            Approved! Pay <strong>{peso(req.fee)}</strong> online via QR Ph / GCash / Maya (instantly marked <strong>Ready for pickup</strong>), or choose walk-in cash payment at the Barangay Hall.
           </span>
           <div className="d-flex flex-wrap gap-2">
             <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}>
@@ -152,6 +175,22 @@ export default function RequestDetail() {
             </button>
             <button type="button" className="btn btn-line btn-sm" onClick={() => setCashModal(true)}>
               <i className="bi bi-cash-coin"></i> Pay cash at Hall
+            </button>
+          </div>
+        </div>
+      )}
+      {isCashPending && checking !== 'checking' && (
+        <div className="note mb-4 flex-wrap">
+          <i className="bi bi-cash-coin"></i>
+          <span className="flex-grow-1">
+            <strong>Cash payment pending at Barangay Hall.</strong> Bring a valid ID, reference code <strong className="mono">{req.reference_code}</strong>, and <strong>{peso(req.fee)}</strong> ({settings.office_hours_label}). Once you pay at the counter, your document will be <strong>released immediately</strong>.
+          </span>
+          <div className="d-flex flex-wrap gap-2">
+            <button type="button" className="btn btn-line btn-sm" onClick={() => setCashModal(true)}>
+              <i className="bi bi-printer"></i> Cash slip
+            </button>
+            <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}>
+              <i className="bi bi-qr-code"></i> Pay online instead
             </button>
           </div>
         </div>
@@ -257,7 +296,14 @@ export default function RequestDetail() {
             <button type="button" className="btn btn-line" onClick={() => window.print()}>
               <i className="bi bi-printer"></i> Print slip
             </button>
-            <button type="button" className="btn btn-ink" onClick={() => setCashModal(false)}>Done</button>
+            {req.payment_status === 'unpaid' ? (
+              <button type="button" className="btn btn-ink" onClick={confirmCashOption} disabled={selectingCash}>
+                {selectingCash && <span className="spinner-border spinner-border-sm" aria-hidden="true"></span>}
+                Confirm cash at Hall
+              </button>
+            ) : (
+              <button type="button" className="btn btn-ink" onClick={() => setCashModal(false)}>Done</button>
+            )}
           </>
         }
       >
@@ -268,15 +314,21 @@ export default function RequestDetail() {
           </div>
           <div className="stat-value" style={{ fontSize: '1.4rem' }}>{peso(req.fee)}</div>
         </div>
+        {req.payment_status === 'cash_pending' && (
+          <div className="note note-ok py-2 mb-3">
+            <i className="bi bi-check-circle"></i>
+            <span className="small"><strong>Cash payment pending at Hall.</strong> The Barangay Admin has been notified — pay at the counter to release your document.</span>
+          </div>
+        )}
         <ol className="small ps-3 mb-3 d-grid gap-2">
           <li>Visit <strong>{settings.barangay_name}</strong> ({settings.hall_address}) during office hours: <strong>{settings.office_hours_label}</strong>.</li>
           <li>Present a <strong>valid ID</strong> and your reference code <strong className="mono">{req.reference_code}</strong> at the counter.</li>
-          <li>Pay <strong>{peso(req.fee)}</strong> in cash. The Barangay Admin will record your payment on the ledger and mark your document ready / released.</li>
+          <li>Pay <strong>{peso(req.fee)}</strong> in cash. The Barangay Admin will record your payment on the ledger and <strong>release your document immediately</strong>.</li>
         </ol>
         <div className="note mb-0">
           <i className="bi bi-info-circle"></i>
           <span className="small">
-            Unlike online QR Ph payment (which automatically marks your document <strong>Ready for pickup</strong>), cash payments are verified in person by the Barangay Admin at the hall.
+            Unlike online QR Ph payment (which automatically marks your document <strong>Ready for pickup</strong>), cash payments stay <strong>Cash pending (at Hall)</strong> until paid in person at the counter.
           </span>
         </div>
       </Modal>
@@ -285,5 +337,5 @@ export default function RequestDetail() {
 }
 
 function needsPaymentNote(r: DocumentRequest) {
-  return r.status === 'approved' && r.payment_status === 'unpaid'
+  return r.status === 'approved' && (r.payment_status === 'unpaid' || r.payment_status === 'cash_pending')
 }

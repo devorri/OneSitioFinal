@@ -168,12 +168,16 @@ Deno.serve(async (req) => {
     if (!request_id || !['create', 'qr', 'verify'].includes(action)) return json({ error: 'Bad request' }, 400)
 
     const admin = adminClient()
-    const { data: r } = await admin
+    const { data: r, error: rErr } = await admin
       .from('document_requests')
-      .select('id, reference_code, requester_id, fee, status, payment_status, purpose, beneficiary_name, document_types(name)')
+      .select('id, reference_code, requester_id, fee, status, payment_status, purpose, beneficiary_name, document_type')
       .eq('id', request_id)
       .maybeSingle()
-    if (!r || r.requester_id !== user.id) return json({ error: 'Request not found.' }, 404)
+    if (rErr) return json({ error: `Could not load request: ${rErr.message}` }, 500)
+    if (!r) return json({ error: 'Request not found.' }, 404)
+    if (r.requester_id !== user.id) {
+      return json({ error: 'Only the resident who filed this request can pay it online (sign in with that resident account).' }, 403)
+    }
 
     // ---------------- verify: polling from the QR modal, or back from hosted checkout ----------------
     if (action === 'verify') {
@@ -200,8 +204,8 @@ Deno.serve(async (req) => {
     const fee = Number(r.fee)
     if (!(fee > 0)) return json({ error: 'This document is free.' }, 409)
     const centavos = Math.round(fee * 100)
-    const docRelation = (r as { document_types?: { name?: string } | { name?: string }[] | null }).document_types
-    const docName = (Array.isArray(docRelation) ? docRelation[0]?.name : docRelation?.name) ?? 'Barangay document'
+    const { data: dt } = await admin.from('document_types').select('name').eq('code', r.document_type).maybeSingle()
+    const docName = (dt as { name?: string } | null)?.name ?? 'Barangay document'
 
     // ---------------- qr: dynamic QR Ph inside OneSitio ----------------
     if (action === 'qr') {

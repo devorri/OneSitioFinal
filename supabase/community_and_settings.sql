@@ -727,12 +727,12 @@ create or replace function public.notify_name_change_submitted()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if to_regclass('public.notifications') is not null then
-    insert into public.notifications (user_id, kind, title, body, link, ref_id)
-    select p.id, 'system',
+    insert into public.notifications (user_id, kind, tone, title, body, link, created_at)
+    select p.id, 'system', 'amber',
            'Name change request: ' || trim(new.old_first_name || ' ' || new.old_last_name),
            'Requested: ' || trim(new.new_first_name || ' ' || coalesce(new.new_middle_name || ' ', '') || new.new_last_name || coalesce(' ' || new.new_suffix, '')),
            '/admin/residents/' || new.user_id,
-           new.id
+           public.app_now()
       from public.profiles p
      where p.role in ('secretary', 'treasurer', 'captain', 'admin');
   end if;
@@ -793,16 +793,17 @@ begin
   end if;
 
   if to_regclass('public.notifications') is not null then
-    insert into public.notifications (user_id, kind, title, body, link, ref_id)
+    insert into public.notifications (user_id, kind, tone, title, body, link, created_at)
     values (
       v_req.user_id,
       'system',
+      case when p_decision = 'approved' then 'green' else 'red' end,
       case when p_decision = 'approved' then 'Name change approved' else 'Name change request declined' end,
       case when p_decision = 'approved'
            then 'Your profile name has been updated to ' || v_new_full || '.'
            else coalesce(nullif(trim(p_admin_note), ''), 'Please review the admin remarks on your profile.') end,
       '/app/profile',
-      v_req.id
+      v_now
     );
   end if;
 end $$;
@@ -1009,12 +1010,12 @@ begin
           auth.uid(), v_now);
 
   if to_regclass('public.notifications') is not null then
-    insert into public.notifications (user_id, kind, title, body, link, ref_id)
-    select p.id, 'payment',
+    insert into public.notifications (user_id, kind, tone, title, body, link, created_at)
+    select p.id, 'payment', 'blue',
            'Cash payment pending: ' || r.reference_code,
            'Resident chose walk-in cash (₱' || to_char(r.fee, 'FM999990.00') || ') at the Barangay Hall counter.',
            '/admin/requests?open=' || r.id,
-           r.id
+           v_now
       from public.profiles p
      where p.role in ('secretary', 'treasurer', 'captain', 'admin');
   end if;
@@ -1028,7 +1029,6 @@ declare
   r public.document_requests;
   v_ref text;
   v_now timestamptz := public.app_now();
-  v_next_status public.request_status;
 begin
   if not public.is_staff() then
     raise exception 'Only the Barangay Admin can record cash payments.';
@@ -1038,20 +1038,20 @@ begin
   if r.payment_status in ('paid', 'waived') then raise exception 'Already paid.'; end if;
 
   v_ref := 'CASH-' || to_char(v_now, 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text), 1, 6));
-  v_next_status := case when r.status = 'approved' then 'ready'::public.request_status else r.status end;
 
   insert into public.payments (request_id, payer_id, amount, method, reference_no, created_at)
   values (r.id, r.requester_id, r.fee, 'cash', v_ref, v_now);
 
+  -- Resident is already at the Barangay Hall counter paying cash: skip "ready" and release immediately
   update public.document_requests
      set payment_status = 'paid',
-         status = v_next_status
+         status = 'released',
+         released_at = v_now
    where id = r.id;
 
   insert into public.request_events (request_id, status, note, actor_id, created_at)
-  values (r.id, v_next_status,
-          'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' in cash at Barangay Hall • Ref ' || v_ref ||
-            case when r.status = 'approved' then ' • Ready for release' else '' end,
+  values (r.id, 'released',
+          'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' in cash at Barangay Hall • Ref ' || v_ref || ' • Released at counter',
           auth.uid(), v_now);
 
   insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)

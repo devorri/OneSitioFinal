@@ -235,7 +235,7 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
   }
 
   const cash = async () => {
-    if (!window.confirm('Record a cash payment received at the Barangay Hall?')) return
+    if (!window.confirm('Record cash payment received at the Barangay Hall and mark this document Released immediately?')) return
     setBusy(true)
     setError('')
     const { data: receiptRef, error: e } = await supabase.rpc('record_cash_payment', { p_request_id: id })
@@ -247,11 +247,11 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
       void sendEmailNotification({
         toEmail: req.profiles.email,
         toName: recipientName,
-        subject: `[OneSitio] Cash Payment Receipt · ${req.reference_code}`,
-        title: 'Cash payment recorded',
-        message: `We recorded your cash payment of ${peso(req.fee)} at Barangay Talampas Hall for ${docName}. Receipt reference: ${String(receiptRef ?? req.reference_code)}.`,
+        subject: `[OneSitio] Cash Paid & Released · ${req.reference_code}`,
+        title: 'Cash payment recorded & document released',
+        message: `We recorded your cash payment of ${peso(req.fee)} at Barangay Talampas Hall and marked your ${docName} as Released. Receipt reference: ${String(receiptRef ?? req.reference_code)}.`,
         referenceCode: String(receiptRef ?? req.reference_code),
-        status: 'Paid (Cash)',
+        status: 'Paid (Cash) · Released',
         actionPath: `/app/requests/${req.id}`,
       })
     }
@@ -268,7 +268,11 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
       )}
       {req.status === 'pending' && <button type="button" className="btn btn-ink" onClick={() => move('under_review')} disabled={busy}>Start review</button>}
       {req.status === 'under_review' && <button type="button" className="btn btn-ink" onClick={() => move('approved')} disabled={busy}>Approve</button>}
-      {req.status === 'approved' && !paid && <button type="button" className="btn btn-line" onClick={cash} disabled={busy}>Record cash payment</button>}
+      {req.status === 'approved' && !paid && (
+        <button type="button" className={req.payment_status === 'cash_pending' ? 'btn btn-ink' : 'btn btn-line'} onClick={cash} disabled={busy}>
+          <i className="bi bi-cash-coin"></i> Record cash &amp; release
+        </button>
+      )}
       {req.status === 'approved' && <button type="button" className="btn btn-ink" onClick={() => move('ready')} disabled={busy || !paid} title={paid ? '' : 'Waiting for payment'}>Mark ready for pickup</button>}
       {req.status === 'ready' && <button type="button" className="btn btn-ink" onClick={() => move('released')} disabled={busy}>Mark released</button>}
     </>
@@ -305,7 +309,14 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
               </div>
             )}
             {req.status === 'approved' && !paid && (
-              <div className="note note-warn py-2"><i className="bi bi-wallet2"></i><span>Waiting for the resident to pay online, or record a cash payment.</span></div>
+              <div className={`note ${req.payment_status === 'cash_pending' ? '' : 'note-warn'} py-2`}>
+                <i className={`bi ${req.payment_status === 'cash_pending' ? 'bi-cash-coin' : 'bi-wallet2'}`}></i>
+                <span>
+                  {req.payment_status === 'cash_pending'
+                    ? 'Resident selected walk-in cash payment at the Barangay Hall. Click “Record cash & release” when they pay at the counter to release immediately.'
+                    : 'Waiting for the resident to pay online, or click “Record cash & release” when they pay in person at the hall.'}
+                </span>
+              </div>
             )}
             {error && <div className="alert alert-danger mb-0">{error}</div>}
           </div>
