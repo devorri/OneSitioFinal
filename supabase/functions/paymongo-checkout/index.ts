@@ -168,15 +168,24 @@ Deno.serve(async (req) => {
     if (!request_id || !['create', 'qr', 'verify'].includes(action)) return json({ error: 'Bad request' }, 400)
 
     const admin = adminClient()
-    const { data: r, error: rErr } = await admin
+    let { data: r, error: rErr } = await admin
       .from('document_requests')
       .select('id, reference_code, requester_id, fee, status, payment_status, purpose, beneficiary_name, document_type')
       .eq('id', request_id)
       .maybeSingle()
+    if (!r && !rErr) {
+      const fb = await userClient
+        .from('document_requests')
+        .select('id, reference_code, requester_id, fee, status, payment_status, purpose, beneficiary_name, document_type')
+        .eq('id', request_id)
+        .maybeSingle()
+      if (fb.data) r = fb.data
+      else if (fb.error) rErr = fb.error
+    }
     if (rErr) return json({ error: `Could not load request: ${rErr.message}` }, 500)
-    if (!r) return json({ error: 'Request not found.' }, 404)
+    if (!r) return json({ error: `Request not found (${String(request_id).slice(0, 8)}).` }, 404)
     if (r.requester_id !== user.id) {
-      return json({ error: 'Only the resident who filed this request can pay it online (sign in with that resident account).' }, 403)
+      return json({ error: `This request belongs to a different account. Sign in as the resident who filed ${r.reference_code} to pay online.` }, 403)
     }
 
     // ---------------- verify: polling from the QR modal, or back from hosted checkout ----------------
