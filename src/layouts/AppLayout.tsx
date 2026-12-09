@@ -37,7 +37,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
         .select('status, payment_status')
         .eq('requester_id', profileId)
         .in('status', ['approved', 'ready'])
-      const readyOrPay = (data ?? []).filter((r) => r.status === 'ready' || (r.status === 'approved' && r.payment_status === 'unpaid')).length
+      const readyOrPay = (data ?? []).filter((r) => r.status === 'ready' || (r.status === 'approved' && (r.payment_status === 'unpaid' || r.payment_status === 'cash_pending'))).length
       setCounts((c) => ({ ...c, readyOrPay }))
       return
     }

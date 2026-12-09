@@ -9,7 +9,7 @@ import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
 import { errMsg, fmtDateTime, fullName, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
 import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest, Payment, RequestEvent } from '../../lib/types'
-import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
+import { EmptyState, Modal, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
 import RequestStepper from '../../components/RequestStepper'
 import PayModal from '../../components/PayModal'
 
@@ -22,6 +22,7 @@ export default function RequestDetail() {
   const [events, setEvents] = useState<RequestEvent[]>([])
   const [payment, setPayment] = useState<Payment | null>(null)
   const [paying, setPaying] = useState(false)
+  const [cashModal, setCashModal] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const [params, setParams] = useSearchParams()
@@ -125,7 +126,7 @@ export default function RequestDetail() {
           <i className={`bi ${checking === 'paid' ? 'bi-check-circle' : checking === 'pending' ? 'bi-hourglass-split' : 'bi-arrow-repeat'}`}></i>
           <span className="flex-grow-1">
             {checking === 'checking' && 'Confirming your payment with PayMongo…'}
-            {checking === 'paid' && 'Payment received! The barangay will prepare your document and mark it ready for pickup.'}
+            {checking === 'paid' && 'Payment received! Your document is now automatically marked Ready for pickup at the Barangay Hall.'}
             {checking === 'pending' && 'We haven’t received the payment confirmation yet. If you completed the payment, it will update in a few minutes — refresh this page.'}
           </span>
           {checking !== 'checking' && <button type="button" className="icon-btn" onClick={dismissReturn} aria-label="Dismiss"><i className="bi bi-x"></i></button>}
@@ -140,10 +141,19 @@ export default function RequestDetail() {
       )}
 
       {needsPayment && checking !== 'checking' && (
-        <div className="note note-warn mb-4">
+        <div className="note note-warn mb-4 flex-wrap">
           <i className="bi bi-wallet2"></i>
-          <span className="flex-grow-1">Approved! Pay {peso(req.fee)} by scanning a QR Ph code with GCash, Maya, or any bank app (or in cash at the Barangay Hall). Then the barangay prepares your document.</span>
-          <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}><i className="bi bi-qr-code"></i> Pay with QR</button>
+          <span className="flex-grow-1">
+            Approved! Pay <strong>{peso(req.fee)}</strong> online via QR Ph / GCash / Maya (instantly marked <strong>Ready for pickup</strong>), or pay in cash at the Barangay Hall.
+          </span>
+          <div className="d-flex flex-wrap gap-2">
+            <button type="button" className="btn btn-ink btn-sm" onClick={() => setPaying(true)}>
+              <i className="bi bi-qr-code"></i> Pay online (QR Ph)
+            </button>
+            <button type="button" className="btn btn-line btn-sm" onClick={() => setCashModal(true)}>
+              <i className="bi bi-cash-coin"></i> Pay cash at Hall
+            </button>
+          </div>
         </div>
       )}
       {req.status === 'ready' && (
@@ -238,6 +248,38 @@ export default function RequestDetail() {
           })
         }}
       />
+      <Modal
+        open={cashModal}
+        onClose={() => setCashModal(false)}
+        title="Pay in cash at Barangay Hall"
+        footer={
+          <>
+            <button type="button" className="btn btn-line" onClick={() => window.print()}>
+              <i className="bi bi-printer"></i> Print slip
+            </button>
+            <button type="button" className="btn btn-ink" onClick={() => setCashModal(false)}>Done</button>
+          </>
+        }
+      >
+        <div className="d-flex justify-content-between align-items-baseline mb-3 pb-3 border-bottom">
+          <div>
+            <div className="fw-semibold">{req.document_types?.name}</div>
+            <div className="text-muted small mono">{req.reference_code}</div>
+          </div>
+          <div className="stat-value" style={{ fontSize: '1.4rem' }}>{peso(req.fee)}</div>
+        </div>
+        <ol className="small ps-3 mb-3 d-grid gap-2">
+          <li>Visit <strong>{settings.barangay_name}</strong> ({settings.hall_address}) during office hours: <strong>{settings.office_hours_label}</strong>.</li>
+          <li>Present a <strong>valid ID</strong> and your reference code <strong className="mono">{req.reference_code}</strong> at the counter.</li>
+          <li>Pay <strong>{peso(req.fee)}</strong> in cash. The Barangay Admin will record your payment on the ledger and mark your document ready / released.</li>
+        </ol>
+        <div className="note mb-0">
+          <i className="bi bi-info-circle"></i>
+          <span className="small">
+            Unlike online QR Ph payment (which automatically marks your document <strong>Ready for pickup</strong>), cash payments are verified in person by the Barangay Admin at the hall.
+          </span>
+        </div>
+      </Modal>
     </>
   )
 }

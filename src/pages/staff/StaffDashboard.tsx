@@ -31,7 +31,7 @@ export default function StaffDashboard() {
     Promise.all([
       count(supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('verification_status', 'pending')),
       count(supabase.from('document_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'under_review'])),
-      count(supabase.from('document_requests').select('id', { count: 'exact', head: true }).eq('status', 'approved').eq('payment_status', 'unpaid')),
+      count(supabase.from('document_requests').select('id', { count: 'exact', head: true }).eq('status', 'approved').in('payment_status', ['unpaid', 'cash_pending'])),
       count(supabase.from('document_requests').select('id', { count: 'exact', head: true }).eq('status', 'ready')),
       supabase.from('document_requests').select('*, document_types(name), profiles(first_name,last_name,resident_code)').order('created_at', { ascending: false }).limit(8),
       supabase.from('fund_summary').select('*'),

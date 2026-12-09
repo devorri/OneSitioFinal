@@ -866,79 +866,198 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
--- 10. AUTO-MARK ONLINE-PAID REQUESTS AS READY FOR PICKUP
+-- 10. ENSURE AI COLUMNS, PAYMONGO CHECKOUTS & AUTO-READY ONLINE PAYMENT
 --     When QR Ph / GCash / Maya / Card payment succeeds via PayMongo,
 --     automatically flip approved requests -> ready (unlike cash payment).
 -- ---------------------------------------------------------------------
-do $$ begin
-  if to_regclass('public.paymongo_checkouts') is not null then
-    execute $fn$
-      create or replace function public.confirm_online_payment(
-        p_checkout_id text,
-        p_payment_id text,
-        p_method text,
-        p_amount_centavos bigint,
-        p_livemode boolean
-      ) returns text language plpgsql security definer set search_path = public, extensions as $b$
-      declare
-        c public.paymongo_checkouts;
-        r public.document_requests;
-        v_method public.payment_method;
-        v_now timestamptz := public.app_now();
-        v_next_status public.request_status;
-      begin
-        select * into c from public.paymongo_checkouts where id = p_checkout_id for update;
-        if c.id is null then raise exception 'Unknown checkout %', p_checkout_id; end if;
-        if c.status = 'paid' then return 'already_paid'; end if;
+alter table public.profiles add column if not exists ai_verification jsonb;
+alter table public.profiles add column if not exists ai_checked_at timestamptz;
 
-        select * into r from public.document_requests where id = c.request_id for update;
-        if r.payment_status in ('paid', 'waived') then
-          update public.paymongo_checkouts set status = 'paid', payment_id = p_payment_id, method = p_method, paid_at = v_now where id = c.id;
-          return 'already_paid';
-        end if;
+create table if not exists public.paymongo_checkouts (
+  id            text primary key,
+  request_id    uuid not null references public.document_requests (id) on delete cascade,
+  amount        numeric(10, 2) not null,
+  checkout_url  text,
+  kind          text not null default 'checkout' check (kind in ('checkout', 'qrph')),
+  qr_image      text,
+  test_url      text,
+  expires_at    timestamptz,
+  status        text not null default 'pending' check (status in ('pending', 'paid', 'expired')),
+  payment_id    text,
+  method        text,
+  livemode      boolean not null default false,
+  created_by    uuid references public.profiles (id),
+  created_at    timestamptz not null default now(),
+  paid_at       timestamptz
+);
+alter table public.paymongo_checkouts alter column checkout_url drop not null;
+alter table public.paymongo_checkouts add column if not exists kind text not null default 'checkout';
+alter table public.paymongo_checkouts add column if not exists qr_image text;
+alter table public.paymongo_checkouts add column if not exists test_url text;
+alter table public.paymongo_checkouts add column if not exists expires_at timestamptz;
+alter table public.paymongo_checkouts drop constraint if exists paymongo_checkouts_kind_check;
+alter table public.paymongo_checkouts add constraint paymongo_checkouts_kind_check check (kind in ('checkout', 'qrph'));
+create index if not exists paymongo_checkouts_request_idx on public.paymongo_checkouts (request_id, created_at desc);
 
-        if p_amount_centavos <> round(r.fee * 100)::bigint then
-          raise exception 'Amount mismatch: paid % centavos, fee is %', p_amount_centavos, r.fee;
-        end if;
+alter table public.paymongo_checkouts enable row level security;
+drop policy if exists "checkouts: read own or staff" on public.paymongo_checkouts;
+create policy "checkouts: read own or staff" on public.paymongo_checkouts
+  for select to authenticated using (created_by = auth.uid() or public.is_staff());
 
-        v_method := case lower(coalesce(p_method, ''))
-                      when 'gcash' then 'gcash'
-                      when 'paymaya' then 'maya'
-                      when 'maya' then 'maya'
-                      when 'card' then 'card'
-                      else 'qrph'
-                    end::public.payment_method;
+create or replace function public.confirm_online_payment(
+  p_checkout_id text,
+  p_payment_id text,
+  p_method text,
+  p_amount_centavos bigint,
+  p_livemode boolean default false
+) returns text language plpgsql security definer set search_path = public, extensions as $$
+declare
+  c public.paymongo_checkouts;
+  r public.document_requests;
+  v_method public.payment_method;
+  v_now timestamptz := public.app_now();
+  v_next_status public.request_status;
+begin
+  select * into c from public.paymongo_checkouts where id = p_checkout_id for update;
+  if c.id is null then raise exception 'Unknown checkout %', p_checkout_id; end if;
+  if c.status = 'paid' then return 'already_paid'; end if;
 
-        v_next_status := case when r.status = 'approved' then 'ready'::public.request_status else r.status end;
+  select * into r from public.document_requests where id = c.request_id for update;
+  if r.payment_status in ('paid', 'waived') then
+    update public.paymongo_checkouts set status = 'paid', payment_id = p_payment_id, method = p_method, paid_at = v_now where id = c.id;
+    return 'already_paid';
+  end if;
 
-        insert into public.payments (request_id, payer_id, amount, method, reference_no, created_at)
-        values (r.id, r.requester_id, r.fee, v_method, p_payment_id, v_now);
+  if p_amount_centavos <> round(r.fee * 100)::bigint then
+    raise exception 'Amount mismatch: paid % centavos, fee is %', p_amount_centavos, r.fee;
+  end if;
 
-        update public.document_requests
-           set payment_status = 'paid',
-               status = v_next_status
-         where id = r.id;
+  v_method := case lower(coalesce(p_method, ''))
+                when 'gcash' then 'gcash'
+                when 'paymaya' then 'maya'
+                when 'maya' then 'maya'
+                when 'card' then 'card'
+                else 'qrph'
+              end::public.payment_method;
 
-        update public.paymongo_checkouts
-           set status = 'paid', payment_id = p_payment_id, method = p_method, livemode = p_livemode, paid_at = v_now
-         where id = c.id;
+  v_next_status := case when r.status = 'approved' then 'ready'::public.request_status else r.status end;
 
-        insert into public.request_events (request_id, status, note, actor_id, created_at)
-        values (r.id, v_next_status,
-                'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' via ' || upper(v_method::text) || ' (PayMongo' ||
-                  case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id ||
-                  case when r.status = 'approved' then ' • Automatically marked Ready for pickup' else '' end,
-                r.requester_id, v_now);
+  insert into public.payments (request_id, payer_id, amount, method, reference_no, created_at)
+  values (r.id, r.requester_id, r.fee, v_method, p_payment_id, v_now);
 
-        insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)
-        values ('collection', 'digital_revenue', 'Document fee: ' || r.reference_code,
-                'Paid via ' || upper(v_method::text) || ' through PayMongo' || case when p_livemode then '' else ' (test mode)' end,
-                r.fee, p_payment_id, r.requester_id);
+  update public.document_requests
+     set payment_status = 'paid',
+         status = v_next_status
+   where id = r.id;
 
-        return 'paid';
-      end $b$;
-    $fn$;
-    revoke all on function public.confirm_online_payment(text, text, text, bigint, boolean) from public, anon, authenticated;
-    grant execute on function public.confirm_online_payment(text, text, text, bigint, boolean) to service_role;
+  update public.paymongo_checkouts
+     set status = 'paid', payment_id = p_payment_id, method = p_method, livemode = p_livemode, paid_at = v_now
+   where id = c.id;
+
+  insert into public.request_events (request_id, status, note, actor_id, created_at)
+  values (r.id, v_next_status,
+          'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' via ' || upper(v_method::text) || ' (PayMongo' ||
+            case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id ||
+            case when r.status = 'approved' then ' • Automatically marked Ready for pickup' else '' end,
+          r.requester_id, v_now);
+
+  insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)
+  values ('collection', 'digital_revenue', 'Document fee: ' || r.reference_code,
+          'Paid via ' || upper(v_method::text) || ' through PayMongo' || case when p_livemode then '' else ' (test mode)' end,
+          r.fee, p_payment_id, r.requester_id);
+
+  return 'paid';
+end $$;
+
+revoke all on function public.confirm_online_payment(text, text, text, bigint, boolean) from public, anon, authenticated;
+grant execute on function public.confirm_online_payment(text, text, text, bigint, boolean) to service_role;
+
+-- ---------------------------------------------------------------------
+-- 11. WALK-IN CASH PAYMENT PENDING STATUS (`cash_pending`)
+--     Resident selects "Pay cash at Hall" -> payment_status = 'cash_pending'
+--     Admin receives cash at counter -> record_cash_payment() marks paid & ready!
+-- ---------------------------------------------------------------------
+alter type public.payment_status add value if not exists 'cash_pending';
+
+create or replace function public.select_cash_payment(p_request_id uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  r public.document_requests;
+  v_now timestamptz := public.app_now();
+begin
+  select * into r from public.document_requests where id = p_request_id for update;
+  if r.id is null or r.requester_id <> auth.uid() then
+    raise exception 'Request not found.';
+  end if;
+  if r.status <> 'approved' or r.fee <= 0 then
+    raise exception 'This request is not awaiting payment.';
+  end if;
+  if r.payment_status = 'cash_pending' then
+    return;
+  end if;
+  if r.payment_status <> 'unpaid' then
+    raise exception 'This request is already paid.';
+  end if;
+
+  update public.document_requests
+     set payment_status = 'cash_pending'
+   where id = r.id;
+
+  insert into public.request_events (request_id, status, note, actor_id, created_at)
+  values (r.id, r.status,
+          'Resident selected walk-in cash payment (₱' || to_char(r.fee, 'FM999990.00') || ') — pending payment at Barangay Hall counter',
+          auth.uid(), v_now);
+
+  if to_regclass('public.notifications') is not null then
+    insert into public.notifications (user_id, kind, title, body, link, ref_id)
+    select p.id, 'payment',
+           'Cash payment pending: ' || r.reference_code,
+           'Resident chose walk-in cash (₱' || to_char(r.fee, 'FM999990.00') || ') at the Barangay Hall counter.',
+           '/admin/requests?open=' || r.id,
+           r.id
+      from public.profiles p
+     where p.role in ('secretary', 'treasurer', 'captain', 'admin');
   end if;
 end $$;
+
+grant execute on function public.select_cash_payment(uuid) to authenticated;
+
+create or replace function public.record_cash_payment(p_request_id uuid)
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare
+  r public.document_requests;
+  v_ref text;
+  v_now timestamptz := public.app_now();
+  v_next_status public.request_status;
+begin
+  if not public.is_staff() then
+    raise exception 'Only the Barangay Admin can record cash payments.';
+  end if;
+  select * into r from public.document_requests where id = p_request_id for update;
+  if r.id is null then raise exception 'Request not found.'; end if;
+  if r.payment_status in ('paid', 'waived') then raise exception 'Already paid.'; end if;
+
+  v_ref := 'CASH-' || to_char(v_now, 'YYYYMMDD') || '-' || upper(substr(md5(gen_random_uuid()::text), 1, 6));
+  v_next_status := case when r.status = 'approved' then 'ready'::public.request_status else r.status end;
+
+  insert into public.payments (request_id, payer_id, amount, method, reference_no, created_at)
+  values (r.id, r.requester_id, r.fee, 'cash', v_ref, v_now);
+
+  update public.document_requests
+     set payment_status = 'paid',
+         status = v_next_status
+   where id = r.id;
+
+  insert into public.request_events (request_id, status, note, actor_id, created_at)
+  values (r.id, v_next_status,
+          'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' in cash at Barangay Hall • Ref ' || v_ref ||
+            case when r.status = 'approved' then ' • Ready for release' else '' end,
+          auth.uid(), v_now);
+
+  insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)
+  values ('collection', 'general', 'Document fee: ' || r.reference_code, 'Cash at Barangay Hall', r.fee, v_ref, auth.uid());
+
+  return v_ref;
+end $$;
+
+grant execute on function public.record_cash_payment(uuid) to authenticated;

@@ -10,7 +10,12 @@ export default function RequestStepper({ status, paymentStatus }: { status: Requ
     <div className="stepper" aria-label="Request progress">
       {STEPS.map((label, i) => {
         const state = i < current || status === 'released' ? 'done' : i === current ? 'current' : ''
-        const text = i === 2 && status === 'approved' && paymentStatus === 'unpaid' ? 'Approved · awaiting payment' : label
+        const text =
+          i === 2 && status === 'approved' && paymentStatus === 'cash_pending'
+            ? 'Approved · cash pending (at Hall)'
+            : i === 2 && status === 'approved' && paymentStatus === 'unpaid'
+              ? 'Approved · awaiting payment'
+              : label
         return (
           <div className={`stepper-item ${state}`} key={label}>
             <div className="stepper-bar"></div>

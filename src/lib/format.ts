@@ -78,7 +78,7 @@ export function requestSlaInfo(
     return { label: 'Ready today', tone: 'green', overdue: false }
   }
 
-  if (r.status === 'approved' && r.payment_status === 'unpaid') {
+  if (r.status === 'approved' && (r.payment_status === 'unpaid' || r.payment_status === 'cash_pending')) {
     const unpaidDays = Math.floor((now.getTime() - new Date(r.updated_at).getTime()) / msDay)
     if (unpaidDays >= 3) return { label: `Payment pending ${unpaidDays}d`, tone: 'amber', overdue: true }
     return null

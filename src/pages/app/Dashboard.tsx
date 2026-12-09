@@ -50,7 +50,7 @@ export default function Dashboard() {
   if (!profile || requests === null) return <PageLoader />
 
   const active = requests.filter((r) => ['pending', 'under_review', 'approved'].includes(r.status)).length
-  const toPay = requests.filter((r) => r.status === 'approved' && r.payment_status === 'unpaid').length
+  const toPay = requests.filter((r) => r.status === 'approved' && (r.payment_status === 'unpaid' || r.payment_status === 'cash_pending')).length
   const ready = requests.filter((r) => r.status === 'ready').length
 
   return (

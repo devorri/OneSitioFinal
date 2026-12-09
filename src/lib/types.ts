@@ -1,7 +1,7 @@
 export type Role = 'resident' | 'secretary' | 'treasurer' | 'captain' | 'admin' | 'dpwh'
 export type Verification = 'unverified' | 'pending' | 'verified' | 'rejected'
 export type RequestStatus = 'pending' | 'under_review' | 'approved' | 'ready' | 'released' | 'rejected' | 'cancelled'
-export type PaymentStatus = 'unpaid' | 'paid' | 'waived'
+export type PaymentStatus = 'unpaid' | 'cash_pending' | 'paid' | 'waived'
 export type PaymentMethod = 'gcash' | 'maya' | 'qrph' | 'card' | 'cash'
 export type ProjectStatus = 'proposed' | 'ongoing' | 'completed'
 export type LedgerType = 'allocation' | 'collection' | 'disbursement' | 'project_update' | 'adjustment'

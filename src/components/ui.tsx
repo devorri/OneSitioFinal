@@ -215,6 +215,7 @@ export function RequestStatusPill({ status }: { status: RequestStatus }) {
 export function PaymentPill({ status, fee }: { status: PaymentStatus; fee?: number }) {
   if (status === 'waived' || fee === 0) return <Pill tone="gray">Free</Pill>
   if (status === 'paid') return <Pill tone="green">Paid</Pill>
+  if (status === 'cash_pending') return <Pill tone="blue">Cash pending (at Hall)</Pill>
   return <Pill tone="amber">Unpaid</Pill>
 }
 
