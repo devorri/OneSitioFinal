@@ -1,6 +1,6 @@
 import { supabase } from '../supabaseClient'
 
-export type OAuthProvider = 'google' | 'facebook'
+export type OAuthProvider = 'google'
 
 export async function signInWithProvider(provider: OAuthProvider) {
   const { error } = await supabase.auth.signInWithOAuth({

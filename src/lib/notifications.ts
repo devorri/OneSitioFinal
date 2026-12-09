@@ -90,7 +90,7 @@ export async function loadDerivedNotifications(
           kind: 'request',
           tone: 'red',
           title: `${r.reference_code} was rejected`,
-          body: `Open your ${docName} request for staff notes.`,
+          body: `Open your ${docName} request for admin notes.`,
           link: `/app/requests/${r.id}`,
           read_at: null,
           created_at: r.updated_at,
@@ -115,7 +115,7 @@ export async function loadDerivedNotifications(
         tone: 'amber',
         title: `ID pending review: ${[p.first_name, p.last_name].filter(Boolean).join(' ') || p.email}`,
         body: 'Verify or return this resident’s ID submission.',
-        link: '/staff/residents',
+        link: '/admin/residents',
         read_at: null,
         created_at: p.updated_at,
       })
@@ -130,7 +130,7 @@ export async function loadDerivedNotifications(
         tone: r.status === 'approved' ? 'green' : 'blue',
         title: r.status === 'approved' ? `${r.reference_code} paid — ready to prepare` : `Request ${r.reference_code} · ${docName}`,
         body: `For ${r.beneficiary_name}.`,
-        link: `/staff/requests?open=${r.id}`,
+        link: `/admin/requests?open=${r.id}`,
         read_at: null,
         created_at: r.updated_at,
       })
@@ -144,7 +144,7 @@ export async function loadDerivedNotifications(
         tone: 'red',
         title: `Open citizen report: ${pTitle}`,
         body: `Reason: ${String(rp.reason).replace(/_/g, ' ')}`,
-        link: '/staff/reports',
+        link: '/admin/reports',
         read_at: null,
         created_at: rp.created_at,
       })

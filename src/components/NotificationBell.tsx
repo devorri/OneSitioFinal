@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabaseClient'
 import { useAuth } from '../auth/context'
 import { useClock } from '../lib/clock'
@@ -17,7 +17,6 @@ export default function NotificationBell({
   const { profile } = useAuth()
   const { now } = useClock()
   const navigate = useNavigate()
-  const location = useLocation()
 
   const [items, setItems] = useState<AppNotification[]>([])
   const [tableReady, setTableReady] = useState(true)
@@ -26,6 +25,11 @@ export default function NotificationBell({
   const [toast, setToast] = useState<AppNotification | null>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const toastTimer = useRef<number | null>(null)
+  const onActivityRef = useRef(onActivity)
+
+  useEffect(() => {
+    onActivityRef.current = onActivity
+  }, [onActivity])
 
   const uid = profile?.id
 
@@ -55,7 +59,7 @@ export default function NotificationBell({
     return () => {
       cancelled = true
     }
-  }, [load, location.pathname, location.search])
+  }, [load])
 
   // Realtime subscription for instant push notifications
   useEffect(() => {
@@ -70,7 +74,7 @@ export default function NotificationBell({
           setTableReady(true)
           setItems((prev) => [incoming, ...prev.filter((x) => x.id !== incoming.id)].slice(0, 40))
           setToast(incoming)
-          onActivity?.()
+          onActivityRef.current?.()
           if (toastTimer.current) window.clearTimeout(toastTimer.current)
           toastTimer.current = window.setTimeout(() => setToast(null), 6000)
         },
@@ -97,7 +101,7 @@ export default function NotificationBell({
       supabase.removeChannel(channel)
       if (toastTimer.current) window.clearTimeout(toastTimer.current)
     }
-  }, [uid, onActivity])
+  }, [uid])
 
   useEffect(() => {
     if (!open) return
@@ -128,7 +132,7 @@ export default function NotificationBell({
     await markRead(n)
     setOpen(false)
     setToast(null)
-    if (n.link) navigate(n.link)
+    if (n.link) navigate(n.link.replace(/^\/staff\b/, '/admin'))
   }
 
   const markAllRead = async () => {

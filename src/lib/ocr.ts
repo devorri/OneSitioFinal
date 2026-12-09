@@ -403,9 +403,11 @@ export async function scanIdWithAi(file: Blob): Promise<OcrResult> {
   })
   let message = (data as { error?: string } | null)?.error
   if (error && !message) {
-    const ctx = (error as { context?: Response }).context
-    message = ctx ? (await ctx.json().catch(() => null))?.error : undefined
-    message ??= error.message
+    const ctx = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context
+    message = typeof ctx?.json === 'function' ? (await ctx.json().catch(() => null))?.error : undefined
+    message ??= /failed to send a request/i.test(error.message)
+      ? 'AI Smart Read (ai-verify-id) is not deployed on Supabase yet. Standard OCR was used instead.'
+      : error.message
   }
   if (message) throw new Error(message)
 

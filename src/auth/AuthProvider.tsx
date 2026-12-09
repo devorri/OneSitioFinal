@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
+import { flushPendingRegistrationUpload } from '../lib/pendingUpload'
+import { useRealtimeTables } from '../lib/realtime'
 import type { Profile } from '../lib/types'
 import { AuthContext, STAFF_ROLES } from './context'
 
@@ -43,17 +45,34 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id ?? null
 
   useEffect(() => {
-    if (!userId) return
+    if (!userId || profileFor === userId) return
     let cancelled = false
-    fetchProfile(userId).then((p) => {
+    fetchProfile(userId).then(async (p) => {
       if (cancelled) return
-      setProfile(p)
+      let resolved = p
+      if (resolved && resolved.role === 'resident' && resolved.verification_status === 'unverified' && !resolved.id_image_path) {
+        const flushed = await flushPendingRegistrationUpload(resolved)
+        if (!cancelled && flushed === 'uploaded') {
+          resolved = await fetchProfile(userId)
+        }
+      }
+      if (cancelled) return
+      setProfile(resolved)
       setProfileFor(userId)
     })
     return () => {
       cancelled = true
     }
-  }, [userId])
+  }, [userId, profileFor])
+
+  const primeAuth = useCallback((nextSession: Session, nextProfile: Profile | null) => {
+    setSession(nextSession)
+    setSessionReady(true)
+    if (nextProfile && nextProfile.id === nextSession.user.id) {
+      setProfile(nextProfile)
+      setProfileFor(nextSession.user.id)
+    }
+  }, [])
 
   const refreshProfile = useCallback(async () => {
     if (!userId) return
@@ -61,6 +80,12 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(p)
     setProfileFor(userId)
   }, [userId])
+
+  // Keep the signed-in user's profile synced in real time (ID verification, name change approval, role update)
+  useRealtimeTables(['profiles'], refreshProfile, {
+    enabled: Boolean(userId),
+    filter: userId ? `id=eq.${userId}` : undefined,
+  })
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut()
@@ -81,10 +106,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
       isDpwh: currentProfile?.role === 'dpwh',
       isRecovery,
       clearRecovery,
+      primeAuth,
       refreshProfile,
       signOut,
     }),
-    [session, currentProfile, loading, isRecovery, clearRecovery, refreshProfile, signOut],
+    [session, currentProfile, loading, isRecovery, clearRecovery, primeAuth, refreshProfile, signOut],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

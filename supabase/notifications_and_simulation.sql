@@ -372,16 +372,21 @@ begin
   insert into public.payments (request_id, payer_id, amount, method, reference_no, created_at)
   values (r.id, r.requester_id, r.fee, v_method, p_payment_id, v_now);
 
-  update public.document_requests set payment_status = 'paid' where id = r.id;
+  update public.document_requests
+     set payment_status = 'paid',
+         status = case when status = 'approved' then 'ready'::public.request_status else status end
+   where id = r.id;
 
   update public.paymongo_checkouts
      set status = 'paid', payment_id = p_payment_id, method = p_method, livemode = p_livemode, paid_at = v_now
    where id = c.id;
 
   insert into public.request_events (request_id, status, note, actor_id, created_at)
-  values (r.id, r.status,
+  values (r.id,
+          case when r.status = 'approved' then 'ready'::public.request_status else r.status end,
           'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' via ' || upper(v_method::text) || ' (PayMongo' ||
-            case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id,
+            case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id ||
+            case when r.status = 'approved' then ' • Automatically marked Ready for pickup' else '' end,
           r.requester_id, v_now);
 
   insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)
@@ -482,15 +487,25 @@ end $$;
 
 create or replace function public.before_report_write()
 returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_now timestamptz := public.app_now();
 begin
   if auth.uid() is null then return new; end if;
   if tg_op = 'INSERT' then
+    if exists (
+      select 1 from public.project_reports
+       where project_id = new.project_id
+         and reporter_id = auth.uid()
+         and created_at > v_now - interval '24 hours'
+    ) then
+      raise exception 'You can only file one report per project every 24 hours. Please try again tomorrow.';
+    end if;
     new.reporter_id := auth.uid();
     new.status := 'open';
     new.response := null;
     new.handled_by := null;
     new.handled_at := null;
-    new.created_at := public.app_now();
+    new.created_at := v_now;
   else
     new.project_id := old.project_id;
     new.reporter_id := old.reporter_id;

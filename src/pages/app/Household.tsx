@@ -3,9 +3,11 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { appTodayIso, useClock } from '../../lib/clock'
-import { ageFrom, errMsg, fmtDate } from '../../lib/format'
+import { GENDERS, ageFrom, errMsg, fmtDate } from '../../lib/format'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { HouseholdMember } from '../../lib/types'
 import { EmptyState, PageLoader } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 
 const RELATIONSHIPS = ['Anak (Child)', 'Asawa (Spouse)', 'Magulang (Parent)', 'Lolo / Lola', 'Kapatid (Sibling)', 'Apo (Grandchild)', 'Other']
 
@@ -16,6 +18,7 @@ export default function Household() {
   const [members, setMembers] = useState<HouseholdMember[] | null>(null)
   const [name, setName] = useState('')
   const [relationship, setRelationship] = useState(RELATIONSHIPS[0])
+  const [gender, setGender] = useState('')
   const [birth, setBirth] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -37,6 +40,12 @@ export default function Household() {
     }
   }, [profile, reload])
 
+  useRealtimeTables(['household_members'], () => setReload((n) => n + 1), {
+    enabled: Boolean(profile?.id),
+  })
+
+  const pager = usePagination(members ?? [], 10)
+
   if (!profile || members === null) return <PageLoader />
 
   const becomeHead = async () => {
@@ -48,17 +57,20 @@ export default function Household() {
   const add = async (e: FormEvent) => {
     e.preventDefault()
     if (!name.trim()) return setError('Enter the member’s full name.')
+    if (!gender) return setError('Select the member’s gender.')
     setSaving(true)
     setError('')
     const { error: insErr } = await supabase.from('household_members').insert({
       head_id: profile.id,
       full_name: name.trim(),
       relationship,
+      gender,
       birth_date: birth || null,
     })
     setSaving(false)
     if (insErr) return setError(errMsg(insErr))
     setName('')
+    setGender('')
     setBirth('')
     setReload((n) => n + 1)
   }
@@ -97,23 +109,27 @@ export default function Household() {
               {members.length === 0 ? (
                 <EmptyState icon="bi-person-plus" title="No members yet" text="Add your first household member." />
               ) : (
-                <table className="data-table">
-                  <thead><tr><th>Name</th><th>Relationship</th><th>Birth date</th><th></th></tr></thead>
-                  <tbody>
-                    {members.map((m) => (
-                      <tr key={m.id}>
-                        <td className="fw-medium">{m.full_name}</td>
-                        <td className="small">{m.relationship}</td>
-                        <td className="small text-muted">{m.birth_date ? `${fmtDate(m.birth_date)} (${ageFrom(m.birth_date, now)})` : '—'}</td>
-                        <td className="text-end">
-                          <button type="button" className="icon-btn" onClick={() => remove(m)} title="Remove" aria-label={`Remove ${m.full_name}`}>
-                            <i className="bi bi-trash3"></i>
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead><tr><th>Name</th><th>Relationship</th><th>Gender</th><th>Birth date</th><th></th></tr></thead>
+                    <tbody>
+                      {pager.slice.map((m) => (
+                        <tr key={m.id}>
+                          <td className="fw-medium">{m.full_name}</td>
+                          <td className="small">{m.relationship}</td>
+                          <td className="small text-muted">{m.gender || '—'}</td>
+                          <td className="small text-muted">{m.birth_date ? `${fmtDate(m.birth_date)} (${ageFrom(m.birth_date, now)})` : '—'}</td>
+                          <td className="text-end">
+                            <button type="button" className="icon-btn" onClick={() => remove(m)} title="Remove" aria-label={`Remove ${m.full_name}`}>
+                              <i className="bi bi-trash3"></i>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
+                </div>
               )}
             </div>
           </div>
@@ -128,6 +144,13 @@ export default function Household() {
                 <label className="form-label">Relationship</label>
                 <select className="form-select" value={relationship} onChange={(e) => setRelationship(e.target.value)}>
                   {RELATIONSHIPS.map((r) => <option key={r}>{r}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="form-label">Gender</label>
+                <select className={`form-select ${gender ? '' : 'is-empty'}`} value={gender} onChange={(e) => setGender(e.target.value)}>
+                  <option value="" disabled>Select gender</option>
+                  {GENDERS.map((g) => <option key={g} value={g}>{g}</option>)}
                 </select>
               </div>
               <div>

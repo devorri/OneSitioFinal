@@ -213,6 +213,7 @@ export const ID_TYPES = [
 ]
 
 export const CIVIL_STATUSES = ['Single', 'Married', 'Widowed', 'Separated']
+export const GENDERS = ['Male', 'Female', 'Prefer not to say']
 
 /** Readable message from a Supabase / JS error */
 export function errMsg(e: unknown): string {

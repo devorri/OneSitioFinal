@@ -4,8 +4,10 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { fmtDate, peso } from '../../lib/format'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, RequestStatusPill } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 
 const FILTERS = {
   all: { label: 'All', match: () => true },
@@ -20,6 +22,7 @@ export default function MyRequests() {
   const navigate = useNavigate()
   const [rows, setRows] = useState<DocumentRequest[] | null>(null)
   const [filter, setFilter] = useState<keyof typeof FILTERS>('all')
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     if (!profile) return
@@ -35,9 +38,14 @@ export default function MyRequests() {
     return () => {
       cancelled = true
     }
-  }, [profile])
+  }, [profile, reload])
+
+  useRealtimeTables(['document_requests', 'payments'], () => setReload((n) => n + 1), {
+    enabled: Boolean(profile?.id),
+  })
 
   const shown = useMemo(() => (rows ?? []).filter(FILTERS[filter].match), [rows, filter])
+  const pager = usePagination(shown, 10)
 
   if (rows === null) return <PageLoader />
 
@@ -71,7 +79,7 @@ export default function MyRequests() {
                 <tr><th>Reference</th><th>Document</th><th>For</th><th>Filed</th><th>Fee</th><th className="text-end">Status</th></tr>
               </thead>
               <tbody>
-                {shown.map((r) => (
+                {pager.slice.map((r) => (
                   <tr key={r.id} className="clickable" onClick={() => navigate(`/app/requests/${r.id}`)}>
                     <td className="mono">{r.reference_code}</td>
                     <td className="fw-medium">{r.document_types?.name}</td>
@@ -86,6 +94,7 @@ export default function MyRequests() {
                 ))}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>

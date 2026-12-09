@@ -7,6 +7,7 @@ import { useClock } from '../../lib/clock'
 import { useSettings } from '../../lib/settings'
 import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
 import { errMsg, fmtDateTime, fullName, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest, Payment, RequestEvent } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
 import RequestStepper from '../../components/RequestStepper'
@@ -49,6 +50,8 @@ export default function RequestDetail() {
       cancelled = true
     }
   }, [load])
+
+  useRealtimeTables(['document_requests', 'request_events', 'payments'], load, { enabled: Boolean(id) })
 
   // Back from PayMongo: ask the server to confirm with PayMongo (works even before the webhook arrives).
   useEffect(() => {
@@ -218,20 +221,20 @@ export default function RequestDetail() {
           void sendEmailNotification({
             toEmail: profile?.email,
             toName: payerName,
-            subject: `[OneSitio] Payment Confirmed · ${req.reference_code}`,
-            title: 'Payment received!',
-            message: `We received your online payment of ${peso(req.fee)} for ${req.document_types?.name ?? 'your document'}. Barangay staff will prepare it and notify you when it is ready for pickup.`,
+            subject: `[OneSitio] Paid & Ready for Pickup · ${req.reference_code}`,
+            title: 'Payment received — Ready for pickup!',
+            message: `We received your online payment of ${peso(req.fee)} for ${req.document_types?.name ?? 'your document'}. Your document is now automatically marked Ready for pickup at Barangay Talampas Hall — bring a valid ID and reference code ${req.reference_code}.`,
             referenceCode: req.reference_code,
-            status: 'Paid',
+            status: 'Ready for pickup',
             actionPath: `/app/requests/${req.id}`,
           })
           void sendAdminEmail({
-            subject: `[OneSitio] Online Payment Received · ${req.reference_code}`,
-            title: `Payment received for ${req.reference_code}`,
-            message: `${payerName} paid ${peso(req.fee)} online for ${req.document_types?.name ?? 'document'}. You can now prepare and mark it ready for pickup.`,
+            subject: `[OneSitio] Online Payment Received (Ready) · ${req.reference_code}`,
+            title: `Payment received — Ready for pickup (${req.reference_code})`,
+            message: `${payerName} paid ${peso(req.fee)} online for ${req.document_types?.name ?? 'document'}. The request has been automatically marked Ready for pickup.`,
             referenceCode: req.reference_code,
-            status: 'Paid',
-            actionPath: `/staff/requests?open=${req.id}`,
+            status: 'Paid · Ready for pickup',
+            actionPath: `/admin/requests?open=${req.id}`,
           })
         }}
       />

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { supabase } from '../supabaseClient'
 import { formatOffset, useClock } from '../lib/clock'
 import { fullName } from '../lib/format'
+import { useRealtimeTables } from '../lib/realtime'
 import Avatar from '../components/Avatar'
 import DateSimulator from '../components/DateSimulator'
 import NotificationBell from '../components/NotificationBell'
@@ -17,19 +18,24 @@ interface NavItem {
 }
 
 export default function AppLayout({ variant }: { variant: 'resident' | 'staff' | 'dpwh' }) {
-  const { profile, isStaff, signOut } = useAuth()
+  const { profile, signOut } = useAuth()
   const { now, isSimulated, offsetSeconds, reset, busy: clockBusy } = useClock()
   const navigate = useNavigate()
   const location = useLocation()
   const [counts, setCounts] = useState({ verifications: 0, requests: 0, reports: 0, submitted: 0, readyOrPay: 0, concerns: 0 })
+  const lastLoadedRef = useRef(0)
+  const profileId = profile?.id ?? null
 
-  const loadCounts = useCallback(async () => {
+  const loadCounts = useCallback(async (force = false) => {
+    const nowMs = Date.now()
+    if (!force && nowMs - lastLoadedRef.current < 8000) return
+    lastLoadedRef.current = nowMs
     if (variant === 'resident') {
-      if (!profile) return
+      if (!profileId) return
       const { data } = await supabase
         .from('document_requests')
         .select('status, payment_status')
-        .eq('requester_id', profile.id)
+        .eq('requester_id', profileId)
         .in('status', ['approved', 'ready'])
       const readyOrPay = (data ?? []).filter((r) => r.status === 'ready' || (r.status === 'approved' && r.payment_status === 'unpaid')).length
       setCounts((c) => ({ ...c, readyOrPay }))
@@ -43,12 +49,25 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
       variant === 'staff' ? supabase.from('community_concerns').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']) : Promise.resolve({ count: 0 }),
     ])
     setCounts({ verifications: v.count ?? 0, requests: r.count ?? 0, reports: rp.count ?? 0, submitted: s.count ?? 0, readyOrPay: 0, concerns: cc.count ?? 0 })
-  }, [variant, profile])
+  }, [variant, profileId])
+
+  const refreshCountsNow = useCallback(() => {
+    void loadCounts(true)
+  }, [loadCounts])
+
+  const liveCountTables =
+    variant === 'resident'
+      ? (['document_requests'] as const)
+      : variant === 'dpwh'
+        ? (['projects', 'project_reports'] as const)
+        : (['profiles', 'document_requests', 'project_reports', 'projects', 'community_concerns', 'name_change_requests'] as const)
+
+  useRealtimeTables(liveCountTables, refreshCountsNow, { enabled: Boolean(profileId), debounceMs: 450 })
 
   useEffect(() => {
     let cancelled = false
     Promise.resolve().then(() => {
-      if (!cancelled) loadCounts()
+      if (!cancelled) void loadCounts(false)
     })
     return () => {
       cancelled = true
@@ -66,15 +85,15 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
   ]
 
   const staffNav: NavItem[] = [
-    { to: '/staff', label: 'Overview', icon: 'bi-speedometer2', end: true },
-    { to: '/staff/residents', label: 'Residents & IDs', icon: 'bi-people', count: counts.verifications },
-    { to: '/staff/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
-    { to: '/staff/concerns', label: 'Community concerns', icon: 'bi-life-preserver', count: counts.concerns },
-    { to: '/staff/announcements', label: 'Announcements', icon: 'bi-megaphone' },
-    { to: '/staff/logs', label: 'Logs & reports', icon: 'bi-journal-text' },
-    { to: '/staff/ledger', label: 'Ledger', icon: 'bi-link-45deg' },
-    { to: '/staff/projects', label: 'Projects', icon: 'bi-cone-striped' },
-    { to: '/staff/reports', label: 'Citizen reports', icon: 'bi-flag', count: counts.reports },
+    { to: '/admin', label: 'Overview', icon: 'bi-speedometer2', end: true },
+    { to: '/admin/residents', label: 'Residents & IDs', icon: 'bi-people', count: counts.verifications },
+    { to: '/admin/requests', label: 'Document requests', icon: 'bi-inboxes', count: counts.requests },
+    { to: '/admin/concerns', label: 'Community concerns', icon: 'bi-life-preserver', count: counts.concerns },
+    { to: '/admin/announcements', label: 'Announcements', icon: 'bi-megaphone' },
+    { to: '/admin/logs', label: 'Logs & reports', icon: 'bi-journal-text' },
+    { to: '/admin/ledger', label: 'Ledger', icon: 'bi-link-45deg' },
+    { to: '/admin/projects', label: 'Projects', icon: 'bi-cone-striped' },
+    { to: '/admin/reports', label: 'Citizen reports', icon: 'bi-flag', count: counts.reports },
   ]
 
   const dpwhNav: NavItem[] = [
@@ -83,7 +102,7 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
   ]
 
   const nav = variant === 'staff' ? staffNav : variant === 'dpwh' ? dpwhNav : residentNav
-  const sub = variant === 'staff' ? 'Staff portal' : variant === 'dpwh' ? 'DPWH verifier' : 'Resident workspace'
+  const sub = variant === 'staff' ? 'Admin portal' : variant === 'dpwh' ? 'DPWH verifier' : 'Resident workspace'
   const name = fullName(profile) || profile?.email || 'Account'
 
   const logout = async () => {
@@ -119,19 +138,13 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
         <div className="side-section">
           <div className="side-label">Public</div>
           <Link to="/transparency" className="side-link"><i className="bi bi-shield-check"></i>Transparency</Link>
-          {isStaff && variant === 'resident' && (
-            <Link to="/staff" className="side-link"><i className="bi bi-building"></i>Staff portal</Link>
-          )}
-          {variant === 'staff' && (
-            <Link to="/app" className="side-link"><i className="bi bi-person"></i>Resident view</Link>
-          )}
         </div>
 
         <div className="mt-auto d-flex align-items-center gap-2 px-2">
           <Avatar url={profile?.avatar_url} name={name} />
           <div className="flex-grow-1 min-w-0" style={{ minWidth: 0 }}>
             <div className="small fw-semibold text-truncate">{name}</div>
-            <div className="small text-muted text-truncate">{variant === 'dpwh' ? 'DPWH' : profile?.resident_code}</div>
+            <div className="small text-muted text-truncate">{variant === 'dpwh' ? 'DPWH' : variant === 'staff' ? 'Barangay Admin' : profile?.resident_code}</div>
           </div>
           <button type="button" className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out">
             <i className="bi bi-box-arrow-right"></i>
@@ -145,10 +158,10 @@ export default function AppLayout({ variant }: { variant: 'resident' | 'staff' |
             <img src="/images/talampas-logo.png" alt="" />
             <span className="brand-name">OneSitio</span>
           </Link>
-          <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay staff' : variant === 'dpwh' ? 'DPWH • Project verification' : 'Barangay Talampas'}</span>
+          <span className="eyebrow d-none d-lg-inline">{variant === 'staff' ? 'Barangay Admin · Captain & Secretary' : variant === 'dpwh' ? 'DPWH • Project verification' : 'Barangay Talampas'}</span>
           <div className="d-flex align-items-center gap-2 gap-sm-3">
             <DateSimulator />
-            <NotificationBell variant={variant} onActivity={loadCounts} />
+            <NotificationBell variant={variant} onActivity={refreshCountsNow} />
             <span className="small text-muted d-none d-xl-inline">{profile?.email}</span>
             <button type="button" className="btn btn-line btn-sm d-lg-none" onClick={logout}>Sign out</button>
           </div>

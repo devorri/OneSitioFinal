@@ -3,8 +3,10 @@ import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
 import { fmtDateTime, fundLabel, ledgerTypeLabel, peso, pesoRound } from '../lib/format'
 import { verifyChain, type BlockCheck } from '../lib/ledger'
+import { useRealtimeTables } from '../lib/realtime'
 import type { Fund, FundSummary, LedgerBlock } from '../lib/types'
 import { Modal, SkeletonRows, SkeletonStats } from '../components/ui'
+import { Pagination, usePagination } from '../components/Pagination'
 
 export default function Transparency() {
   usePageTitle('Transparency ledger • OneSitio')
@@ -15,6 +17,7 @@ export default function Transparency() {
   const [checks, setChecks] = useState<Map<number, BlockCheck> | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [open, setOpen] = useState<LedgerBlock | null>(null)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -30,9 +33,12 @@ export default function Transparency() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reload])
+
+  useRealtimeTables(['ledger_blocks', 'projects'], () => setReload((n) => n + 1), { debounceMs: 500 })
 
   const shown = useMemo(() => (fund === 'all' ? blocks : blocks.filter((b) => b.fund === fund)), [blocks, fund])
+  const pager = usePagination(shown, 10)
 
   const verify = async () => {
     setVerifying(true)
@@ -103,7 +109,7 @@ export default function Transparency() {
               <tr><th>Block</th><th>Entry</th><th>Fund</th><th className="text-end">Amount</th><th>Hash</th><th></th></tr>
             </thead>
             <tbody>
-              {shown.map((b) => {
+              {pager.slice.map((b) => {
                 const c = checks?.get(b.block_number)
                 return (
                   <tr key={b.block_number} className="clickable" onClick={() => setOpen(b)}>
@@ -131,6 +137,7 @@ export default function Transparency() {
               )}
             </tbody>
           </table>
+          {!loading && <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />}
         </div>
       </div>
 

@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
 import { fmtDate, formatAddress, fullName, peso, requestSlaInfo } from '../../lib/format'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, Pill, RequestStatusPill, VerificationPill } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
@@ -24,6 +25,7 @@ export default function Dashboard() {
   const [searchParams] = useSearchParams()
   const verifiedEmail = searchParams.get('verified_email')
   const [requests, setRequests] = useState<DocumentRequest[] | null>(null)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     if (!profile) return
@@ -39,7 +41,11 @@ export default function Dashboard() {
     return () => {
       cancelled = true
     }
-  }, [profile])
+  }, [profile, reload])
+
+  useRealtimeTables(['document_requests', 'payments'], () => setReload((n) => n + 1), {
+    enabled: Boolean(profile?.id),
+  })
 
   if (!profile || requests === null) return <PageLoader />
 

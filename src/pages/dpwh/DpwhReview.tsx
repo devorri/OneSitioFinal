@@ -8,8 +8,9 @@ import { ALL_REQUIREMENTS, isRequired, missingRequirements, verdictMeta } from '
 import { useProjectBundle } from '../../lib/useProject'
 import type { ProjectReport, Verdict } from '../../lib/types'
 import ProjectFilesPanel from '../../components/ProjectFilesPanel'
+import ProjectPhotoGallery from '../../components/ProjectPhotoGallery'
 import { ProjectSiteMap } from '../../components/ProjectMap'
-import { ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
+import { ProjectMilestonesCard, ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
 import ReportsList from '../../components/ReportsList'
 import { EmptyState, PageLoader } from '../../components/ui'
 
@@ -94,6 +95,7 @@ export default function DpwhReview() {
       <div className="row g-4">
         <div className="col-xl-8 d-flex flex-column gap-4">
           <ProjectSiteMap project={p} files={data.files} reports={geoReports} height={360} />
+          <ProjectPhotoGallery project={p} files={data.files} />
           <ProjectFilesPanel
             project={p}
             files={data.files}
@@ -105,6 +107,7 @@ export default function DpwhReview() {
         </div>
 
         <div className="col-xl-4 d-flex flex-column gap-4">
+          <ProjectMilestonesCard files={data.files} />
           <div className="panel verdict-panel">
             <h2 className="h6">Your verdict</h2>
             {done && <div className="note note-ok mb-3"><i className="bi bi-check-circle"></i><span>Verdict saved and recorded on the ledger.</span></div>}

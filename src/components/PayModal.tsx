@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { errMsg, peso } from '../lib/format'
+import { useCooldown } from '../lib/rateLimit'
 import type { DocumentRequest } from '../lib/types'
 import { Modal } from './ui'
 
@@ -10,14 +11,20 @@ const POLL_MS = 4000
 
 /** Calls the paymongo-checkout edge function and pulls out a readable error. */
 async function callPay<T>(body: Record<string, unknown>): Promise<{ data?: T; error?: string }> {
-  const { data, error: fnErr } = await supabase.functions.invoke('paymongo-checkout', { body })
-  let message = data?.error as string | undefined
-  if (fnErr && !message) {
-    const ctx = (fnErr as { context?: Response }).context
-    message = ctx ? (await ctx.json().catch(() => null))?.error : undefined
-    message ??= errMsg(fnErr)
+  try {
+    const { data, error: fnErr } = await supabase.functions.invoke('paymongo-checkout', { body })
+    let message = data?.error as string | undefined
+    if (fnErr && !message) {
+      const ctx = (fnErr as { context?: { json?: () => Promise<{ error?: string }> } }).context
+      message = typeof ctx?.json === 'function' ? (await ctx.json().catch(() => null))?.error : undefined
+      message ??= /failed to send a request/i.test(errMsg(fnErr))
+        ? 'Online payment service (paymongo-checkout) is not deployed on Supabase yet. Please deploy it or pay cash at the Barangay Hall.'
+        : errMsg(fnErr)
+    }
+    return message ? { error: message } : { data: data as T }
+  } catch (e) {
+    return { error: errMsg(e) }
   }
-  return message ? { error: message } : { data: data as T }
 }
 
 function mmss(ms: number) {
@@ -44,6 +51,7 @@ export default function PayModal({
   const [paid, setPaid] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
   const [hostedError, setHostedError] = useState('')
+  const payCd = useCooldown(`pay-checkout:${request?.id ?? 'none'}`, 15)
 
   const close = () => {
     if (redirecting) return
@@ -54,9 +62,10 @@ export default function PayModal({
   }
 
   const payOtherWays = async () => {
-    if (!request) return
+    if (!request || payCd.active) return
     setRedirecting(true)
     setHostedError('')
+    payCd.trigger()
     const res = await callPay<{ checkout_url: string }>({ action: 'create', request_id: request.id })
     if (res.error || !res.data?.checkout_url) {
       setHostedError(res.error ?? 'Could not open the payment page. Try again.')
@@ -76,9 +85,9 @@ export default function PayModal({
           <button type="button" className="btn btn-ink" onClick={close}>Done</button>
         ) : (
           <>
-            <button type="button" className="btn btn-line" onClick={payOtherWays} disabled={redirecting}>
+            <button type="button" className="btn btn-line" onClick={payOtherWays} disabled={redirecting || payCd.active}>
               {redirecting ? <span className="spinner-border spinner-border-sm" aria-hidden="true"></span> : <i className="bi bi-credit-card"></i>}
-              {redirecting ? 'Opening PayMongo…' : 'GCash / Maya / card instead'}
+              {redirecting ? 'Opening PayMongo…' : payCd.active ? `Wait ${payCd.label}` : 'GCash / Maya / card instead'}
             </button>
             <button type="button" className="btn btn-ink" onClick={close} disabled={redirecting}>Close</button>
           </>
@@ -99,8 +108,8 @@ export default function PayModal({
             <div className="text-center py-3">
               <i className="bi bi-check-circle-fill" style={{ fontSize: '3rem', color: 'var(--bs-success, #198754)' }}></i>
               <p className="mt-2 mb-0">
-                Thank you! Your payment of <strong>{peso(request.fee)}</strong> is recorded. The barangay will prepare your
-                document and mark it ready for pickup.
+                Thank you! Your payment of <strong>{peso(request.fee)}</strong> is recorded and your document is now{' '}
+                <strong>Ready for pickup</strong>. Bring a valid ID and your reference code to the Barangay Hall.
               </p>
             </div>
           ) : (

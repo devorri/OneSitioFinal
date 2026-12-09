@@ -10,8 +10,8 @@
 --        where email = 'you@example.com';
 --   4. (Recommended for demos) Authentication → Providers → Email →
 --      turn OFF "Confirm email" so new residents can upload their ID right away.
---   5. Google / Facebook sign-in: Authentication → Providers → enable Google and
---      Facebook (client ID + secret), and add http://localhost:5173/auth/callback
+--   5. Google sign-in: Authentication → Providers → enable Google
+--      (client ID + secret), and add http://localhost:5173/auth/callback
 --      (plus your deployed URL) under Authentication → URL Configuration → Redirect URLs.
 -- =====================================================================
 
@@ -161,7 +161,7 @@ declare
   m jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
   v_full text := coalesce(m ->> 'full_name', m ->> 'name', '');
 begin
-  -- Google / Facebook sign-in only give a display name: split it into first/last
+  -- Google sign-in only gives a display name: split it into first/last
   if coalesce(m ->> 'first_name', '') = '' and v_full <> '' then
     m := m || jsonb_build_object(
       'first_name', coalesce(m ->> 'given_name', regexp_replace(v_full, '\s+\S+$', '')),

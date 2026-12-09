@@ -11,7 +11,7 @@ A student project inspired by the CADENA Act ("Blockchain the Budget", SB 1506).
 - Transparency ledger with in-browser SHA-256 chain verification
 
 **Residents** (`/app`)
-- Sign up with email, Google, or Facebook
+- Sign up with email or Google
 - ID upload with in-browser OCR (Tesseract.js) + selfie via camera
 - Request documents for self or household members
 - Track status with timeline, pay approved requests (simulated GCash / Maya / QR Ph / card)
@@ -33,7 +33,7 @@ A student project inspired by the CADENA Act ("Blockchain the Budget", SB 1506).
    ```
 3. Supabase Dashboard → **SQL Editor** → paste `supabase/schema.sql` → **Run** (safe to re-run).
 4. **Authentication → Providers → Email**: turn off *Confirm email* for demos (so new residents can upload their ID immediately).
-5. **Google / Facebook sign-in**: Authentication → Providers → enable Google and Facebook with their client ID/secret.
+5. **Google sign-in**: Authentication → Providers → enable Google with its client ID/secret.
    Add `http://localhost:5173/auth/callback` (and your deployed URL) to Authentication → URL Configuration → Redirect URLs.
 6. `npm run dev`, register an account, then make it staff in the SQL Editor:
    ```sql

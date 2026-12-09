@@ -6,8 +6,10 @@ import { useAuth } from '../../auth/context'
 import { useClock } from '../../lib/clock'
 import { fmtDateTime, peso, projectScheduleInfo, projectStatusMeta } from '../../lib/format'
 import { loadReportCounts } from '../../lib/useProject'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { Project, ProjectVerification } from '../../lib/types'
 import { EmptyState, Pill, SkeletonRows, SkeletonStats } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits'
 import { ProjectsOverviewMap } from '../../components/ProjectMap'
 
@@ -21,6 +23,7 @@ export default function DpwhDashboard() {
   const [rows, setRows] = useState<Project[] | null>(null)
   const [counts, setCounts] = useState<Map<string, { open: number; total: number }>>(new Map())
   const [filter, setFilter] = useState<Filter>('queue')
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -32,7 +35,9 @@ export default function DpwhDashboard() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reload])
+
+  useRealtimeTables(['projects', 'project_reports'], () => setReload((n) => n + 1))
 
   const stat = (s: ProjectVerification) => rows?.filter((r) => r.verification_status === s).length ?? 0
   const reported = rows?.filter((r) => (counts.get(r.id)?.open ?? 0) > 0).length ?? 0
@@ -48,6 +53,8 @@ export default function DpwhDashboard() {
     }
     return rows.filter((r) => r.verification_status === filter)
   }, [rows, filter, counts])
+
+  const pager = usePagination(shown ?? [], 10)
 
   return (
     <>
@@ -99,7 +106,7 @@ export default function DpwhDashboard() {
               <thead><tr><th>Project</th><th>Budget</th><th>Contractor</th><th>Submitted</th><th>Verification</th><th className="text-end">Status</th></tr></thead>
               <tbody>
                 {shown === null && <SkeletonRows rows={5} cols={6} />}
-                {shown?.map((p) => {
+                {pager.slice.map((p) => {
                   const c = counts.get(p.id)
                   const sched = projectScheduleInfo(p, now)
                   return (
@@ -124,6 +131,7 @@ export default function DpwhDashboard() {
                 })}
               </tbody>
             </table>
+            {shown !== null && <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />}
           </div>
         )}
       </div>

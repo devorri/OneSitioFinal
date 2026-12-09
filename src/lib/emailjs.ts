@@ -11,11 +11,16 @@ const EMAILJS_ENDPOINT = 'https://api.emailjs.com/api/v1.0/email/send'
 
 const SERVICE_ID = (import.meta.env.VITE_EMAILJS_SERVICE_ID as string | undefined)?.trim() ?? ''
 const TEMPLATE_ID = (import.meta.env.VITE_EMAILJS_TEMPLATE_ID as string | undefined)?.trim() ?? ''
+const OTP_TEMPLATE_ID = (import.meta.env.VITE_EMAILJS_OTP_TEMPLATE_ID as string | undefined)?.trim() ?? ''
 const PUBLIC_KEY = (import.meta.env.VITE_EMAILJS_PUBLIC_KEY as string | undefined)?.trim() ?? ''
 const ADMIN_EMAIL = (import.meta.env.VITE_EMAILJS_ADMIN_EMAIL as string | undefined)?.trim() ?? ''
 
 export function isEmailJsConfigured(): boolean {
   return Boolean(SERVICE_ID && TEMPLATE_ID && PUBLIC_KEY)
+}
+
+export function isOtpEmailConfigured(): boolean {
+  return Boolean(SERVICE_ID && OTP_TEMPLATE_ID && PUBLIC_KEY)
 }
 
 export function getAdminAlertEmail(): string {
@@ -101,6 +106,55 @@ export async function sendAdminEmail(payload: Omit<EmailPayload, 'toEmail' | 'to
   return sendEmailNotification({
     ...payload,
     toEmail: ADMIN_EMAIL,
-    toName: 'Barangay Talampas Staff',
+    toName: 'Barangay Talampas Admin',
   })
+}
+
+/** Generates a cryptographically random 6-digit numeric OTP code. */
+export function generateOtpCode(): string {
+  const buf = new Uint32Array(1)
+  crypto.getRandomValues(buf)
+  return String(100000 + (buf[0] % 900000))
+}
+
+/**
+ * Sends a 15-minute One-Time Password (OTP) email using the dedicated EmailJS OTP template
+ * (`VITE_EMAILJS_OTP_TEMPLATE_ID`, expecting {{passcode}}, {{time}}, and {{email}}).
+ */
+export async function sendOtpEmail(params: {
+  toEmail: string
+  passcode: string
+  expiresAt: Date
+}): Promise<void> {
+  const to = params.toEmail.trim()
+  if (!to) throw new Error('Account has no email address.')
+  if (!isOtpEmailConfigured()) {
+    throw new Error('EmailJS OTP is not configured yet. Add VITE_EMAILJS_PUBLIC_KEY in .env (and Netlify env vars).')
+  }
+  const timeLabel = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(params.expiresAt)
+
+  const res = await fetch(EMAILJS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      service_id: SERVICE_ID,
+      template_id: OTP_TEMPLATE_ID,
+      user_id: PUBLIC_KEY,
+      template_params: {
+        email: to,
+        to_email: to,
+        passcode: params.passcode,
+        time: timeLabel,
+      },
+    }),
+  })
+  if (!res.ok) {
+    const txt = (await res.text().catch(() => '')) || `HTTP ${res.status}`
+    throw new Error(`Could not send OTP email: ${txt}`)
+  }
 }

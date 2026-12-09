@@ -5,12 +5,15 @@ import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
 import { concernCategoryMeta, concernPriorityMeta, concernStatusMeta } from '../../lib/concerns'
 import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
+import { useCooldown } from '../../lib/rateLimit'
 import { PUROKS, errMsg, fmtDateTime, fullName, normalizePurok, relativeTime } from '../../lib/format'
 import { compressImage } from '../../lib/imageOpt'
 import { currentPosition, readPhotoMeta } from '../../lib/projectFiles'
 import { mapsLink } from '../../lib/projectChecklist'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { CommunityConcern, ConcernCategory, ConcernPriority } from '../../lib/types'
-import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
+import { EmptyState, Modal, PageLoader, Pill, TimeoutAlert } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 import { SinglePinMap } from '../../components/ProjectMap'
 import VerificationNotice from './VerificationNotice'
 
@@ -23,6 +26,7 @@ export default function ResidentConcerns() {
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState<CommunityConcern | null>(null)
   const [reload, setReload] = useState(0)
+  const concernCd = useCooldown(`concern-submit:${profile?.id ?? 'anon'}`, 300)
 
   useEffect(() => {
     if (!profile) return
@@ -47,6 +51,12 @@ export default function ResidentConcerns() {
     }
   }, [profile, reload])
 
+  useRealtimeTables(['community_concerns'], () => setReload((n) => n + 1), {
+    enabled: Boolean(profile?.id),
+  })
+
+  const pager = usePagination(rows ?? [], 10)
+
   if (!profile || rows === null) return <PageLoader />
   const verified = profile.verification_status === 'verified'
 
@@ -57,12 +67,13 @@ export default function ResidentConcerns() {
           <h1>Community concerns</h1>
           <p className="page-sub">Report streetlight outages, clogged drainage, garbage issues, or neighborhood concerns directly to Barangay Talampas.</p>
         </div>
-        <button type="button" className="btn btn-ink" onClick={() => setCreating(true)} disabled={!verified}>
-          <i className="bi bi-plus-lg"></i> Report a concern
+        <button type="button" className="btn btn-ink" onClick={() => setCreating(true)} disabled={!verified || concernCd.active}>
+          <i className="bi bi-plus-lg"></i> {concernCd.active ? `Wait ${concernCd.label}` : 'Report a concern'}
         </button>
       </div>
 
       <VerificationNotice profile={profile} />
+      {concernCd.active && <TimeoutAlert label={concernCd.label} detail="You recently filed a community concern." className="mb-4" />}
 
       {dbError && (
         <div className="note note-warn mb-4">
@@ -84,7 +95,7 @@ export default function ResidentConcerns() {
             <table className="data-table">
               <thead><tr><th>Ticket</th><th>Concern</th><th>Location</th><th>Filed</th><th className="text-end">Status</th></tr></thead>
               <tbody>
-                {rows.map((c) => {
+                {pager.slice.map((c) => {
                   const cat = concernCategoryMeta[c.category] ?? concernCategoryMeta.other
                   const st = concernStatusMeta[c.status] ?? concernStatusMeta.open
                   const pr = concernPriorityMeta[c.priority] ?? concernPriorityMeta.normal
@@ -106,6 +117,7 @@ export default function ResidentConcerns() {
                 })}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>
@@ -118,6 +130,7 @@ export default function ResidentConcerns() {
           profileName={fullName(profile) || profile.email || 'Resident'}
           onClose={() => setCreating(false)}
           onCreated={() => {
+            concernCd.trigger()
             setCreating(false)
             setReload((n) => n + 1)
           }}
@@ -211,7 +224,7 @@ function NewConcernModal({
         toName: profileName,
         subject: `[OneSitio] Concern Received · ${code}`,
         title: `Community concern filed: ${title.trim()}`,
-        message: `Thank you for reporting this issue (${concernCategoryMeta[category].label}). Barangay Talampas staff will review it and post updates on your ticket.`,
+        message: `Thank you for reporting this issue (${concernCategoryMeta[category].label}). The Barangay Talampas Admin will review it and post updates on your ticket.`,
         referenceCode: code,
         status: 'Open',
         actionPath: '/app/concerns',
@@ -222,7 +235,7 @@ function NewConcernModal({
         message: `${profileName} reported "${title.trim()}" (${purok || 'Talampas'} · ${locationDetail.trim() || 'no landmark'}). ${description.trim()}`,
         referenceCode: code,
         status: priority === 'urgent' ? 'Urgent · Open' : 'Open',
-        actionPath: '/staff/concerns',
+        actionPath: '/admin/concerns',
       })
       onCreated()
     } catch (err) {
@@ -328,7 +341,7 @@ function ConcernDetailModal({ concern, onClose }: { concern: CommunityConcern; o
         <dt>Filed</dt><dd>{fmtDateTime(concern.created_at)}</dd>
         <dt>Details</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{concern.description}</dd>
         <dt>Barangay response</dt>
-        <dd>{concern.staff_response || <span className="text-muted">Waiting for barangay staff update.</span>}</dd>
+        <dd>{concern.staff_response || <span className="text-muted">Waiting for barangay admin update.</span>}</dd>
         {concern.handled_at && (<><dt>Updated</dt><dd>{fmtDateTime(concern.handled_at)}</dd></>)}
       </dl>
       {photoUrl && <a href={photoUrl} target="_blank" rel="noreferrer"><img src={photoUrl} alt="Concern photo" className="upload-preview mb-3" /></a>}

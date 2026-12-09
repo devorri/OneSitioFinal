@@ -1,6 +1,7 @@
 import { supabase } from '../supabaseClient'
 import { compressImage } from './imageOpt'
-import type { FileCategory, GeoSource, ProjectFile } from './types'
+import { computeProjectMilestones } from './projectChecklist'
+import type { FileCategory, GeoSource, ProjectFile, ProjectStatus } from './types'
 
 export async function sha256OfFile(file: Blob) {
   const buf = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
@@ -171,6 +172,7 @@ export async function uploadProjectFile(i: UploadInput) {
     await supabase.storage.from('project-files').remove([path])
     throw error
   }
+  await syncProjectProgress(i.projectId).catch(() => {})
   return data as ProjectFile
 }
 
@@ -178,6 +180,40 @@ export async function deleteProjectFile(f: ProjectFile) {
   const { error } = await supabase.from('project_files').delete().eq('id', f.id)
   if (error) throw error
   await supabase.storage.from('project-files').remove([f.file_path])
+  await syncProjectProgress(f.project_id).catch(() => {})
+}
+
+/**
+ * Recalculates a project's progress (0–100%) and milestone status from its
+ * uploaded documents and geotagged photos, then persists it to `projects`.
+ */
+export async function syncProjectProgress(projectId: string) {
+  const [{ data: proj }, { data: files }] = await Promise.all([
+    supabase.from('projects').select('status, progress').eq('id', projectId).maybeSingle(),
+    supabase.from('project_files').select('kind, category, latitude').eq('project_id', projectId),
+  ])
+  if (!proj || !files) return
+  const current = proj as { status: ProjectStatus; progress: number }
+  const summary = computeProjectMilestones(files as { kind: string; category: FileCategory; latitude: number | null }[])
+
+  // Auto-advance status when higher-phase milestone proofs exist; never allow
+  // 'completed' without 100% completion proofs, while letting staff manually
+  // mark a project 'ongoing' while gathering Phase 2–4 documents.
+  let nextStatus: ProjectStatus = current.status
+  if (summary.derivedStatus === 'completed') {
+    nextStatus = 'completed'
+  } else if (summary.derivedStatus === 'ongoing') {
+    nextStatus = 'ongoing'
+  } else if (current.status === 'completed') {
+    nextStatus = 'ongoing'
+  }
+
+  if (current.progress !== summary.progress || current.status !== nextStatus) {
+    await supabase
+      .from('projects')
+      .update({ progress: summary.progress, status: nextStatus })
+      .eq('id', projectId)
+  }
 }
 
 /** Re-downloads the public file and checks it still matches the SHA-256 recorded on the ledger. */

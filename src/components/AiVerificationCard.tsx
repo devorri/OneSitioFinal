@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../supabaseClient'
 import { errMsg, fmtDateTime } from '../lib/format'
+import { useCooldown } from '../lib/rateLimit'
 import type { AiVerificationReport, Profile } from '../lib/types'
 import { Pill } from './ui'
 
@@ -34,8 +35,10 @@ export default function AiVerificationCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saveWarning, setSaveWarning] = useState('')
+  const aiCd = useCooldown(`ai-check:${resident.id}`, 30)
 
   const runCheck = async () => {
+    if (aiCd.active) return
     setBusy(true)
     setError('')
     setSaveWarning('')
@@ -44,15 +47,18 @@ export default function AiVerificationCard({
     })
     let msg = (data as { error?: string } | null)?.error
     if (fnErr && !msg) {
-      const ctx = (fnErr as { context?: Response }).context
-      msg = ctx ? (await ctx.json().catch(() => null))?.error : undefined
-      msg ??= errMsg(fnErr)
+      const ctx = (fnErr as { context?: { json?: () => Promise<{ error?: string }> } }).context
+      msg = typeof ctx?.json === 'function' ? (await ctx.json().catch(() => null))?.error : undefined
+      msg ??= /failed to send a request/i.test(errMsg(fnErr))
+        ? 'AI check service (ai-verify-id) is not deployed on Supabase yet. You can still verify the resident manually.'
+        : errMsg(fnErr)
     }
     setBusy(false)
     if (msg) {
       setError(msg)
       return
     }
+    aiCd.trigger()
     const res = data as { report?: AiVerificationReport; saved?: boolean; save_note?: string | null }
     if (res.report) {
       setReport(res.report)
@@ -79,11 +85,11 @@ export default function AiVerificationCard({
           type="button"
           className="btn btn-line btn-sm"
           onClick={runCheck}
-          disabled={busy || !resident.id_image_path}
+          disabled={busy || aiCd.active || !resident.id_image_path}
           title={!resident.id_image_path ? 'Resident has not uploaded an ID photo yet' : ''}
         >
           {busy ? <span className="spinner-border spinner-border-sm" aria-hidden="true"></span> : <i className="bi bi-shield-check"></i>}
-          {busy ? 'Analyzing ID & selfie…' : report ? 'Re-run AI check' : 'Run AI check'}
+          {busy ? 'Analyzing ID & selfie…' : aiCd.active ? `Wait ${aiCd.label}` : report ? 'Re-run AI check' : 'Run AI check'}
         </button>
       </div>
 
@@ -170,7 +176,7 @@ export default function AiVerificationCard({
           )}
 
           <div className="small text-muted d-flex justify-content-between flex-wrap gap-1 pt-1 border-top">
-            <span>Advisory only — final decision belongs to Barangay Staff.</span>
+            <span>Advisory only — final decision belongs to the Barangay Admin (Punong Barangay / Secretary).</span>
             {report.checked_at && <span>Checked {fmtDateTime(report.checked_at)}</span>}
           </div>
         </div>

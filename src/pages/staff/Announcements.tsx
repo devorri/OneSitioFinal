@@ -4,11 +4,13 @@ import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
 import { errMsg, fmtDate, fmtDateTime } from '../../lib/format'
 import { announcementCategoryMeta } from '../../lib/settings'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { Announcement, AnnouncementCategory } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 
 export default function Announcements() {
-  usePageTitle('Announcements • Staff • OneSitio')
+  usePageTitle('Announcements • Admin • OneSitio')
   const { now } = useClock()
   const [rows, setRows] = useState<Announcement[] | null>(null)
   const [dbError, setDbError] = useState('')
@@ -37,6 +39,8 @@ export default function Announcements() {
     }
   }, [reload])
 
+  useRealtimeTables(['announcements'], () => setReload((n) => n + 1))
+
   const remove = async (a: Announcement) => {
     if (!window.confirm(`Delete announcement "${a.title}"?`)) return
     const { error } = await supabase.from('announcements').delete().eq('id', a.id)
@@ -49,6 +53,8 @@ export default function Announcements() {
     if (error) return alert(errMsg(error))
     setReload((n) => n + 1)
   }
+
+  const pager = usePagination(rows ?? [], 10)
 
   if (rows === null) return <PageLoader />
 
@@ -84,7 +90,7 @@ export default function Announcements() {
             <table className="data-table">
               <thead><tr><th>Announcement</th><th>Category</th><th>Posted</th><th>Visibility</th><th className="text-end">Actions</th></tr></thead>
               <tbody>
-                {rows.map((a) => {
+                {pager.slice.map((a) => {
                   const meta = announcementCategoryMeta[a.category] ?? announcementCategoryMeta.general
                   const expired = !!a.expires_at && new Date(a.expires_at).getTime() < now.getTime()
                   return (
@@ -126,6 +132,7 @@ export default function Announcements() {
                 })}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>

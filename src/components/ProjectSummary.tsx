@@ -1,7 +1,7 @@
 import { useClock } from '../lib/clock'
 import { fmtDate, fmtDateTime, peso, projectScheduleInfo, projectStatusMeta } from '../lib/format'
-import { mapsLink, verdictMeta } from '../lib/projectChecklist'
-import type { Project, ProjectVerificationRow } from '../lib/types'
+import { computeProjectMilestones, mapsLink, verdictMeta } from '../lib/projectChecklist'
+import type { Project, ProjectFile, ProjectVerificationRow } from '../lib/types'
 import { Pill } from './ui'
 import { ReportCountChip, VerificationBadge } from './ProjectBits'
 
@@ -62,6 +62,48 @@ export function ProjectSummary({ project: p, reports, publicText = false }: { pr
         </dd>
         {p.verified_at && <><dt>Last DPWH review</dt><dd>{fmtDateTime(p.verified_at)}</dd></>}
       </dl>
+    </div>
+  )
+}
+
+export function ProjectMilestonesCard({ files }: { files: ProjectFile[] }) {
+  const m = computeProjectMilestones(files)
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>Milestone progress</h2>
+        <span className="small fw-semibold mono">{m.progress}%</span>
+      </div>
+      <div className="progress-thin mb-2" style={{ height: 8 }}>
+        <span style={{ width: `${m.progress}%` }}></span>
+      </div>
+      <p className="small text-muted mb-3">
+        Fixed progress calculated from {m.completedItems}/{m.totalItems} required PDFs and geotagged photos.
+      </p>
+      <div className="d-flex flex-column gap-2">
+        {m.phases.map((ph, idx) => {
+          const pct = ph.weight > 0 ? Math.round((ph.earned / ph.weight) * 100) : 0
+          return (
+            <div key={ph.phase} className="small">
+              <div className="d-flex justify-content-between align-items-baseline gap-2 mb-1">
+                <span className="fw-medium">
+                  <i
+                    className={`bi ${ph.complete ? 'bi-check-circle-fill' : ph.done > 0 ? 'bi-record-circle' : 'bi-circle'} me-1`}
+                    style={{ color: ph.complete ? 'var(--ok, #198754)' : ph.done > 0 ? 'var(--accent, #1d4ed8)' : 'var(--muted)' }}
+                  ></i>
+                  {idx + 1}. {ph.shortLabel}
+                </span>
+                <span className="text-muted mono" style={{ fontSize: '0.78rem' }}>
+                  {ph.earned}% / {ph.weight}% ({ph.done}/{ph.total})
+                </span>
+              </div>
+              <div className="progress-thin" style={{ height: 5 }}>
+                <span style={{ width: `${pct}%` }}></span>
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

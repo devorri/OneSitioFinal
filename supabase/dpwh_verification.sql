@@ -302,6 +302,14 @@ returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if auth.uid() is null then return new; end if;
   if tg_op = 'INSERT' then
+    if exists (
+      select 1 from public.project_reports
+       where project_id = new.project_id
+         and reporter_id = auth.uid()
+         and created_at > now() - interval '24 hours'
+    ) then
+      raise exception 'You can only file one report per project every 24 hours. Please try again tomorrow.';
+    end if;
     new.reporter_id := auth.uid();
     new.status := 'open';
     new.response := null;

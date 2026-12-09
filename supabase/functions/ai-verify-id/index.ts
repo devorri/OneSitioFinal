@@ -7,9 +7,9 @@
 //   2. { action: "ocr_scan", image_base64, mime_type } (Any user registering or updating ID)
 //      Reads Philippine ID fields with Gemini Vision as an accurate boost/fallback to Tesseract OCR.
 //
-// Secrets required (set via Supabase CLI — NEVER put GEMINI_API_KEY in frontend .env):
-//   supabase secrets set GEMINI_API_KEY=AIza...
-//   Optional: supabase secrets set GEMINI_MODEL=gemini-flash-latest
+// Secrets required (set via Supabase Dashboard → Edge Functions → Secrets, or CLI — NEVER put GEMINI_API_KEY in frontend .env):
+//   supabase secrets set GEMINI_API_KEY=your_key
+//   Optional: supabase secrets set GEMINI_MODEL=gemini-3.5-flash-lite
 import { GoogleGenAI } from 'npm:@google/genai'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -50,15 +50,29 @@ function guessMime(path: string, blobType?: string): string {
   return 'image/jpeg'
 }
 
-function getAi() {
-  const apiKey = Deno.env.get('GEMINI_API_KEY')
-  if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not configured in Supabase secrets. Run: supabase secrets set GEMINI_API_KEY=your_key')
+function normalizeApiKey(raw: string): string {
+  const trimmed = raw.trim()
+  // Support keys pasted as Base64 (e.g. QVEu... -> AQ.... or QUl6... -> AIza...)
+  if (!trimmed.startsWith('AQ.') && !trimmed.startsWith('AIza') && /^[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    try {
+      const decoded = atob(trimmed).trim()
+      if (decoded.startsWith('AQ.') || decoded.startsWith('AIza')) return decoded
+    } catch {
+      // keep trimmed
+    }
   }
-  return new GoogleGenAI({ apiKey })
+  return trimmed
 }
 
-const MODEL = () => Deno.env.get('GEMINI_MODEL') || 'gemini-flash-latest'
+function getAi() {
+  const rawKey = Deno.env.get('GEMINI_API_KEY') || Deno.env.get('AI_API_KEY')
+  if (!rawKey) {
+    throw new Error('GEMINI_API_KEY is not configured in Supabase secrets. Set GEMINI_API_KEY in Supabase Dashboard → Edge Functions → Secrets.')
+  }
+  return new GoogleGenAI({ apiKey: normalizeApiKey(rawKey) })
+}
+
+const MODEL = () => Deno.env.get('GEMINI_MODEL') || 'gemini-3.5-flash-lite'
 
 function parseJsonSafe<T>(raw: string | undefined): T {
   const cleaned = (raw ?? '{}').trim().replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim()

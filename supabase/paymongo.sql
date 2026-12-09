@@ -90,16 +90,21 @@ begin
   insert into public.payments (request_id, payer_id, amount, method, reference_no)
   values (r.id, r.requester_id, r.fee, v_method, p_payment_id);
 
-  update public.document_requests set payment_status = 'paid' where id = r.id;
+  update public.document_requests
+     set payment_status = 'paid',
+         status = case when status = 'approved' then 'ready'::public.request_status else status end
+   where id = r.id;
 
   update public.paymongo_checkouts
      set status = 'paid', payment_id = p_payment_id, method = p_method, livemode = p_livemode, paid_at = now()
    where id = c.id;
 
   insert into public.request_events (request_id, status, note, actor_id)
-  values (r.id, r.status,
+  values (r.id,
+          case when r.status = 'approved' then 'ready'::public.request_status else r.status end,
           'Paid ₱' || to_char(r.fee, 'FM999990.00') || ' via ' || upper(v_method::text) || ' (PayMongo' ||
-            case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id,
+            case when p_livemode then '' else ' test' end || ') • Ref ' || p_payment_id ||
+            case when r.status = 'approved' then ' • Automatically marked Ready for pickup' else '' end,
           r.requester_id);
 
   insert into public.ledger_blocks (entry_type, fund, title, description, amount, reference, created_by)

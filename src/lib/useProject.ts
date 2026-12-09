@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../supabaseClient'
+import { useRealtimeTables } from './realtime'
 import type { Project, ProjectFile, ProjectVerificationRow, ReportCount } from './types'
 
 export interface ProjectBundle {
@@ -15,6 +16,11 @@ export function useProjectBundle(id: string | undefined) {
   const [notFound, setNotFound] = useState(false)
   const [tick, setTick] = useState(0)
   const reload = useCallback(() => setTick((n) => n + 1), [])
+
+  useRealtimeTables(['projects', 'project_files', 'project_verifications', 'project_reports'], reload, {
+    enabled: Boolean(id),
+    debounceMs: 400,
+  })
 
   useEffect(() => {
     if (!id) return

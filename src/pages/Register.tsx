@@ -4,11 +4,12 @@ import { supabase } from '../supabaseClient'
 import { usePageTitle } from '../usePageTitle'
 import { useAuth } from '../auth/context'
 import { appTodayIso, useClock } from '../lib/clock'
-import { BARANGAY_LINE, CIVIL_STATUSES, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, formatAddress, houseNoError } from '../lib/format'
+import { BARANGAY_LINE, CIVIL_STATUSES, GENDERS, ID_TYPES, PUROKS, ageFrom, cleanHouseNo, errMsg, formatAddress, houseNoError } from '../lib/format'
 import { addressToForm } from '../lib/idParser'
 import type { OcrResult } from '../lib/ocr'
 import { extOf, uploadResidentFile } from '../lib/storage'
 import { savePendingUpload } from '../lib/pendingUpload'
+import { useCooldown } from '../lib/rateLimit'
 import { sendAdminEmail, sendEmailNotification } from '../lib/emailjs'
 import IdScanner from '../components/IdScanner'
 import SelfieCapture from '../components/SelfieCapture'
@@ -26,6 +27,7 @@ interface Form {
   last_name: string
   suffix: string
   birth_date: string
+  gender: string
   civil_status: string
   mobile: string
   email: string
@@ -42,7 +44,7 @@ interface Form {
 type TextKey = Exclude<keyof Form, 'is_household_head' | 'consent'>
 
 const EMPTY: Form = {
-  first_name: '', middle_name: '', last_name: '', suffix: '', birth_date: '', civil_status: 'Single',
+  first_name: '', middle_name: '', last_name: '', suffix: '', birth_date: '', gender: '', civil_status: 'Single',
   mobile: '', email: '', purok: '', street_address: '', id_type: ID_TYPES[0], id_number: '',
   password: '', confirm: '', is_household_head: false, consent: false,
 }
@@ -125,6 +127,7 @@ export default function Register() {
       if (!form.last_name.trim()) e.last_name = 'Required'
       if (!form.birth_date) e.birth_date = 'Required'
       else if (age !== null && age < 15) e.birth_date = 'You must be at least 15 years old'
+      if (!form.gender) e.gender = 'Select your gender'
       if (!/^(\+63|0)9\d{2}[\s-]?\d{3}[\s-]?\d{4}$/.test(form.mobile.trim())) e.mobile = 'Use a PH mobile number, e.g. 0917 123 4567'
       if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) e.email = 'Enter a valid email'
       const houseErr = houseNoError(form.street_address)
@@ -162,6 +165,7 @@ export default function Register() {
             last_name: form.last_name.trim(),
             suffix: form.suffix.trim(),
             birth_date: form.birth_date,
+            gender: form.gender,
             civil_status: form.civil_status,
             mobile: form.mobile.trim(),
             purok: form.purok,
@@ -222,7 +226,7 @@ export default function Register() {
           title: 'New resident ID submitted',
           message: `${full || form.email.trim()} (${form.purok}) registered and uploaded a ${form.id_type} and selfie for verification.`,
           status: 'Pending review',
-          actionPath: '/staff/residents',
+          actionPath: '/admin/residents',
         })
         await refreshProfile()
         setDone('submitted')
@@ -239,8 +243,10 @@ export default function Register() {
 
   const [resending, setResending] = useState(false)
   const [resendNote, setResendNote] = useState('')
+  const resendCd = useCooldown('register-resend-confirm', 60)
 
   const resendConfirmation = async () => {
+    if (resendCd.active) return
     setResending(true)
     setResendNote('')
     try {
@@ -250,6 +256,7 @@ export default function Register() {
         options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
       })
       if (error) throw error
+      resendCd.trigger()
       setResendNote('New confirmation link sent! Check your inbox and Spam folder.')
     } catch (e) {
       setResendNote(errMsg(e))
@@ -274,8 +281,8 @@ export default function Register() {
               </p>
               <div className="d-flex justify-content-center flex-wrap gap-2 mt-3">
                 <Link to="/login" className="btn btn-ink">Go to login</Link>
-                <button type="button" className="btn btn-line" onClick={resendConfirmation} disabled={resending}>
-                  {resending ? 'Sending…' : 'Resend link'}
+                <button type="button" className="btn btn-line" onClick={resendConfirmation} disabled={resending || resendCd.active}>
+                  {resending ? 'Sending…' : resendCd.active ? `Wait ${resendCd.label}` : 'Resend link'}
                 </button>
               </div>
               {resendNote && <p className="small text-muted mt-3 mb-0">{resendNote}</p>}
@@ -315,11 +322,11 @@ export default function Register() {
         <div className="panel mb-3">
           <div className="row g-3 align-items-center">
             <div className="col-md-5">
-              <div className="fw-medium">Mas mabilis gamit ang Google o Facebook</div>
+              <div className="fw-medium">Mas mabilis gamit ang Google</div>
               <div className="small text-muted">Kakailanganin mo pa ring mag-upload ng ID pagkatapos.</div>
             </div>
             <div className="col-md-7">
-              <SocialButtons googleLabel="Sign up with Google" facebookLabel="Sign up with Facebook" />
+              <SocialButtons googleLabel="Sign up with Google" />
             </div>
           </div>
         </div>
@@ -387,7 +394,7 @@ export default function Register() {
               <input className="form-control" value={form.suffix} onChange={(e) => set('suffix', e.target.value)} placeholder="e.g. Jr., III (optional)" />
             </div>
 
-            <div className="col-md-4">
+            <div className="col-md-3">
               <label className="form-label">Birth date {tag('birth_date')}</label>
               <input type="date" className={`form-control ${form.birth_date ? '' : 'is-empty'}`} value={form.birth_date} onChange={(e) => set('birth_date', e.target.value)} max={appTodayIso()} />
               {err('birth_date') ||
@@ -398,13 +405,21 @@ export default function Register() {
                   </div>
                 ))}
             </div>
-            <div className="col-md-4">
+            <div className="col-6 col-md-3">
+              <label className="form-label">Gender</label>
+              <select className={`form-select ${form.gender ? '' : 'is-empty'}`} value={form.gender} onChange={(e) => set('gender', e.target.value)}>
+                <option value="" disabled>Select gender</option>
+                {GENDERS.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+              {err('gender')}
+            </div>
+            <div className="col-6 col-md-3">
               <label className="form-label">Civil status</label>
               <select className="form-select" value={form.civil_status} onChange={(e) => set('civil_status', e.target.value)}>
                 {CIVIL_STATUSES.map((c) => <option key={c}>{c}</option>)}
               </select>
             </div>
-            <div className="col-md-4">
+            <div className="col-md-3">
               <label className="form-label">Mobile number</label>
               <input type="tel" className="form-control" value={form.mobile} onChange={(e) => set('mobile', e.target.value)} placeholder="e.g. 0917 123 4567" autoComplete="tel" />
               {err('mobile')}

@@ -124,7 +124,7 @@ export default function DateSimulator({ className = '' }: { className?: string }
             <div className="small text-muted d-flex justify-content-between align-items-center">
               <span>{isSimulated ? `Simulated time (${formatOffset(offsetSeconds)})` : 'Live Philippine Standard Time'}</span>
               <span className={`sim-scope ${syncMode === 'global' ? 'global' : ''}`}>
-                {canGlobal ? 'DB synced (all users)' : syncMode === 'global' ? 'Synced from staff' : 'Browser preview'}
+                {canGlobal ? 'DB synced (all users)' : syncMode === 'global' ? 'Synced from admin' : 'Browser preview'}
               </span>
             </div>
             <div className="fw-semibold mono mt-1">{fullDisplay}</div>

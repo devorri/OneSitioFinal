@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import PublicLayout from './layouts/PublicLayout'
 import AppLayout from './layouts/AppLayout'
@@ -58,6 +58,7 @@ function AuthRedirectCatcher() {
   const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   const { isRecovery } = useAuth()
+  const forwardedSnapRef = useRef(false)
 
   useEffect(() => {
     if (pathname === '/auth/callback' || pathname === '/reset-password') return
@@ -66,14 +67,21 @@ function AuthRedirectCatcher() {
       return
     }
     const live = parseAuthParams(pathname, search, hash)
-    const snap = getInitialAuthParams()
+    const snap = forwardedSnapRef.current ? null : getInitialAuthParams()
     const match = live.hasAuthParams ? live : snap?.hasAuthParams && snap.pathname === pathname ? snap : null
     if (!match) return
+    if (!live.hasAuthParams) forwardedSnapRef.current = true
     const dest = match.type === 'recovery' ? '/reset-password' : '/auth/callback'
     navigate(`${dest}${live.search}${live.hash}`, { replace: true })
   }, [hash, isRecovery, navigate, pathname, search])
 
   return null
+}
+
+function StaffLegacyRedirect() {
+  const { pathname, search } = useLocation()
+  const next = pathname.replace(/^\/staff/, '/admin') + search
+  return <Navigate to={next} replace />
 }
 
 export default function App() {
@@ -111,7 +119,7 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Route>
 
-        <Route path="/staff" element={<RequireStaff><AppLayout variant="staff" /></RequireStaff>}>
+        <Route path="/admin" element={<RequireStaff><AppLayout variant="staff" /></RequireStaff>}>
           <Route index element={<StaffDashboard />} />
           <Route path="residents" element={<Residents />} />
           <Route path="residents/:id" element={<ResidentDetail />} />
@@ -125,6 +133,9 @@ export default function App() {
           <Route path="logs" element={<AdminReports />} />
           <Route path="*" element={<NotFound />} />
         </Route>
+
+        <Route path="/staff/*" element={<StaffLegacyRedirect />} />
+        <Route path="/staff" element={<Navigate to="/admin" replace />} />
 
         <Route path="/dpwh" element={<RequireDpwh><AppLayout variant="dpwh" /></RequireDpwh>}>
           <Route index element={<DpwhDashboard />} />

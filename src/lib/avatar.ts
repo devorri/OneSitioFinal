@@ -28,7 +28,7 @@ export async function uploadAvatar(userId: string, file: File) {
   return supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl
 }
 
-/** Removes an uploaded avatar file (ignored for Google/Facebook photo URLs). */
+/** Removes an uploaded avatar file (ignored for Google photo URLs). */
 export async function deleteAvatarFile(url: string | null | undefined) {
   if (!url) return
   const marker = '/storage/v1/object/public/avatars/'

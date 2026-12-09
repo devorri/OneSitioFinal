@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../../supabaseClient'
+import { useRealtimeTables } from '../../lib/realtime'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
@@ -23,6 +24,7 @@ import {
 } from '../../lib/format'
 import type {
   BarangaySettings,
+  CommunityConcern,
   DocumentRequest,
   DocumentType,
   FaqItem,
@@ -36,11 +38,13 @@ import type {
   ProjectVerificationRow,
   RequestEvent,
 } from '../../lib/types'
-import { EmptyState, PageLoader, Pill } from '../../components/ui'
+import Avatar from '../../components/Avatar'
+import { Pagination, usePagination } from '../../components/Pagination'
+import { EmptyState, PageLoader, Pill, VerificationPill } from '../../components/ui'
 
 type Tab = 'summary' | 'logs' | 'payments' | 'catalog' | 'settings'
 type RangeKey = 'all' | 'today' | '7d' | '30d' | 'month' | 'year'
-type LogCategory = 'all' | 'request' | 'payment' | 'ledger' | 'verification' | 'dpwh' | 'report'
+type LogCategory = 'all' | 'request' | 'payment' | 'verification' | 'concern' | 'ledger' | 'dpwh' | 'report'
 
 interface AuditEntry {
   id: string
@@ -53,6 +57,8 @@ interface AuditEntry {
   reference: string
   amount: number | null
   link: string | null
+  /** Non-anonymous profile IDs involved in this event (resident subject and/or acting staff). Always empty for anonymous citizen project reports. */
+  userIds: string[]
 }
 
 function csvEscape(v: unknown): string {
@@ -85,17 +91,26 @@ function inRange(iso: string | null | undefined, range: RangeKey, now: Date): bo
 }
 
 export default function AdminReports() {
-  usePageTitle('Logs & reports • Staff • OneSitio')
+  usePageTitle('Logs & reports • Admin • OneSitio')
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { profile: viewer } = useAuth()
   const { now } = useClock()
   const [testingEmail, setTestingEmail] = useState(false)
   const [emailStatus, setEmailStatus] = useState<{ ok: boolean; msg: string } | null>(null)
 
-  const [tab, setTab] = useState<Tab>('summary')
+  const initialTabParam = searchParams.get('tab') as Tab | null
+  const initialUserParam = searchParams.get('user') ?? ''
+  const validTabs: Tab[] = ['summary', 'logs', 'payments', 'catalog', 'settings']
+  const [tab, setTab] = useState<Tab>(() =>
+    initialTabParam && validTabs.includes(initialTabParam) ? initialTabParam : initialUserParam ? 'logs' : 'summary',
+  )
   const [range, setRange] = useState<RangeKey>('all')
   const [logCat, setLogCat] = useState<LogCategory>('all')
   const [q, setQ] = useState('')
+  const [selectedUserId, setSelectedUserId] = useState<string>(initialUserParam)
+  const [userSearch, setUserSearch] = useState('')
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true)
 
   const [profiles, setProfiles] = useState<Profile[]>([])
@@ -109,20 +124,26 @@ export default function AdminReports() {
   const [projects, setProjects] = useState<Project[]>([])
   const [verifications, setVerifications] = useState<ProjectVerificationRow[]>([])
   const [reports, setReports] = useState<ProjectReport[]>([])
+  const [concerns, setConcerns] = useState<CommunityConcern[]>([])
 
   const load = useCallback(async () => {
-    const [p, hm, dt, req, ev, pay, lb, fs, pr, pv, rp] = await Promise.all([
+    const [p, hm, dt, req, ev, pay, lb, fs, pr, pv, rp, cc] = await Promise.all([
       supabase.from('profiles').select('*').order('created_at', { ascending: false }),
       supabase.from('household_members').select('id', { count: 'exact', head: true }),
       supabase.from('document_types').select('*').order('sort_order'),
       supabase.from('document_requests').select('*, document_types(name)').order('created_at', { ascending: false }),
-      supabase.from('request_events').select('*').order('created_at', { ascending: false }).limit(300),
+      supabase.from('request_events').select('*').order('created_at', { ascending: false }).limit(500),
       supabase.from('payments').select('*').order('created_at', { ascending: false }),
       supabase.from('ledger_blocks').select('*').order('block_number', { ascending: false }).limit(300),
       supabase.from('fund_summary').select('*'),
       supabase.from('projects').select('*').order('created_at', { ascending: false }),
       supabase.from('project_verifications').select('*').order('created_at', { ascending: false }).limit(100),
-      supabase.from('project_reports').select('*, projects(title, location)').order('created_at', { ascending: false }).limit(200),
+      supabase
+        .from('project_reports')
+        .select('id, project_id, reason, details, evidence_path, latitude, longitude, status, response, handled_by, handled_at, created_at, projects(title, location)')
+        .order('created_at', { ascending: false })
+        .limit(200),
+      supabase.from('community_concerns').select('*').order('created_at', { ascending: false }).limit(200),
     ])
     setProfiles((p.data as Profile[]) ?? [])
     setHouseholdCount(hm.count ?? 0)
@@ -134,7 +155,8 @@ export default function AdminReports() {
     setFunds((fs.data as FundSummary[]) ?? [])
     setProjects((pr.data as Project[]) ?? [])
     setVerifications((pv.data as ProjectVerificationRow[]) ?? [])
-    setReports((rp.data as ProjectReport[]) ?? [])
+    setReports((rp.data as unknown as ProjectReport[]) ?? [])
+    setConcerns(cc.error ? [] : ((cc.data as CommunityConcern[]) ?? []))
     setLoading(false)
   }, [])
 
@@ -147,6 +169,12 @@ export default function AdminReports() {
       cancelled = true
     }
   }, [load])
+
+  useRealtimeTables(
+    ['profiles', 'document_requests', 'request_events', 'payments', 'ledger_blocks', 'projects', 'project_verifications', 'project_reports', 'community_concerns'],
+    load,
+    { debounceMs: 600 },
+  )
 
   const profileMap = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles])
   const requestMap = useMemo(() => new Map(requests.map((r) => [r.id, r])), [requests])
@@ -175,22 +203,26 @@ export default function AdminReports() {
     for (const ev of events) {
       const r = requestMap.get(ev.request_id)
       const st = requestStatusMeta[ev.status]
+      const involved = [r?.requester_id, ev.actor_id].filter((x): x is string => Boolean(x))
+      const reqUser = r?.requester_id ? actorName(r.requester_id) : ''
       out.push({
         id: `ev-${ev.id}`,
         at: ev.created_at,
         category: 'request',
         tone: st.tone,
         title: `${r?.reference_code ?? 'Request'} → ${st.label}`,
-        detail: [r?.document_types?.name, r?.beneficiary_name, ev.note].filter(Boolean).join(' · '),
+        detail: [r?.document_types?.name, reqUser || r?.beneficiary_name, ev.note].filter(Boolean).join(' · '),
         actor: actorName(ev.actor_id),
         reference: r?.reference_code ?? '—',
         amount: null,
-        link: `/staff/requests?open=${ev.request_id}`,
+        link: `/admin/requests?open=${ev.request_id}`,
+        userIds: involved,
       })
     }
 
     for (const pay of payments) {
       const r = requestMap.get(pay.request_id)
+      const involved = [pay.payer_id, r?.requester_id].filter((x): x is string => Boolean(x))
       out.push({
         id: `pay-${pay.id}`,
         at: pay.created_at,
@@ -201,7 +233,8 @@ export default function AdminReports() {
         actor: actorName(pay.payer_id),
         reference: pay.reference_no,
         amount: Number(pay.amount),
-        link: `/staff/requests?open=${pay.request_id}`,
+        link: `/admin/requests?open=${pay.request_id}`,
+        userIds: involved,
       })
     }
 
@@ -216,11 +249,25 @@ export default function AdminReports() {
         actor: 'Transparency Ledger',
         reference: b.reference || b.hash.slice(0, 12),
         amount: Number(b.amount) !== 0 ? Number(b.amount) : null,
-        link: '/staff/ledger',
+        link: '/admin/ledger',
+        userIds: [],
       })
     }
 
     for (const p of profiles) {
+      out.push({
+        id: `reg-${p.id}`,
+        at: p.created_at,
+        category: 'verification',
+        tone: 'blue',
+        title: `Account registered: ${fullName(p) || p.email}`,
+        detail: [p.email, p.purok, p.role !== 'resident' ? `Role: ${p.role}` : null].filter(Boolean).join(' · '),
+        actor: fullName(p) || p.email || 'User',
+        reference: p.resident_code || '—',
+        amount: null,
+        link: `/admin/residents/${p.id}`,
+        userIds: [p.id],
+      })
       if (p.verified_at && (p.verification_status === 'verified' || p.verification_status === 'rejected')) {
         out.push({
           id: `ver-${p.id}-${p.verified_at}`,
@@ -232,9 +279,26 @@ export default function AdminReports() {
           actor: actorName(p.verified_by),
           reference: p.resident_code || '—',
           amount: null,
-          link: `/staff/residents/${p.id}`,
+          link: `/admin/residents/${p.id}`,
+          userIds: [p.id, p.verified_by].filter((x): x is string => Boolean(x)),
         })
       }
+    }
+
+    for (const c of concerns) {
+      out.push({
+        id: `con-${c.id}`,
+        at: c.created_at,
+        category: 'concern',
+        tone: c.priority === 'urgent' ? 'red' : c.status === 'resolved' ? 'green' : 'amber',
+        title: `Concern ${c.ticket_code} (${c.status.replace('_', ' ')}): ${c.title}`,
+        detail: [c.purok, c.category.replace('_', ' '), c.staff_response ? `Response: ${c.staff_response}` : c.description.slice(0, 90)].filter(Boolean).join(' · '),
+        actor: actorName(c.reporter_id),
+        reference: c.ticket_code,
+        amount: null,
+        link: '/admin/concerns',
+        userIds: [c.reporter_id, c.handled_by].filter((x): x is string => Boolean(x)),
+      })
     }
 
     for (const pv of verifications) {
@@ -249,7 +313,8 @@ export default function AdminReports() {
         actor: actorName(pv.verifier_id),
         reference: pr?.project_code || 'DPWH',
         amount: null,
-        link: `/staff/projects/${pv.project_id}`,
+        link: `/admin/projects/${pv.project_id}`,
+        userIds: pv.verifier_id ? [pv.verifier_id] : [],
       })
     }
 
@@ -264,32 +329,72 @@ export default function AdminReports() {
         actor: 'Anonymous resident',
         reference: `RPT-${rp.id.slice(0, 8)}`,
         amount: null,
-        link: '/staff/reports',
+        link: '/admin/reports',
+        userIds: [], // Strictly anonymous — never link to a resident profile
       })
     }
 
     return out.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-  }, [events, payments, blocks, profiles, verifications, reports, requestMap, projectMap, actorName])
+  }, [events, payments, blocks, profiles, concerns, verifications, reports, requestMap, projectMap, actorName])
+
+  const selectedUser = selectedUserId ? profileMap.get(selectedUserId) ?? null : null
+
+  const matchingUsers = useMemo(() => {
+    const term = userSearch.trim().toLowerCase()
+    if (!term) return profiles.slice(0, 8)
+    return profiles
+      .filter((p) =>
+        `${fullName(p)} ${p.email ?? ''} ${p.resident_code ?? ''} ${p.purok ?? ''} ${p.role}`.toLowerCase().includes(term),
+      )
+      .slice(0, 10)
+  }, [profiles, userSearch])
+
+  const pickUser = (uid: string) => {
+    setSelectedUserId(uid)
+    setUserSearch('')
+    setUserMenuOpen(false)
+    if (tab !== 'logs' && tab !== 'payments') setTab('logs')
+    const next = new URLSearchParams(searchParams)
+    if (uid) {
+      next.set('user', uid)
+      if (tab !== 'payments') next.set('tab', 'logs')
+    } else {
+      next.delete('user')
+    }
+    setSearchParams(next, { replace: true })
+  }
 
   const filteredLogs = useMemo(() => {
     const term = q.trim().toLowerCase()
     return allLogs.filter((l) => {
       if (!inRange(l.at, range, now)) return false
       if (logCat !== 'all' && l.category !== logCat) return false
+      if (selectedUserId && !l.userIds.includes(selectedUserId)) return false
       if (!term) return true
-      return `${l.title} ${l.detail} ${l.actor} ${l.reference} ${l.category}`.toLowerCase().includes(term)
+      const involvedText = l.userIds
+        .map((id) => {
+          const p = profileMap.get(id)
+          return p ? `${fullName(p)} ${p.email ?? ''} ${p.resident_code ?? ''}` : ''
+        })
+        .join(' ')
+      return `${l.title} ${l.detail} ${l.actor} ${l.reference} ${l.category} ${involvedText}`.toLowerCase().includes(term)
     })
-  }, [allLogs, range, now, logCat, q])
+  }, [allLogs, range, now, logCat, selectedUserId, q, profileMap])
 
   const filteredPayments = useMemo(() => {
     const term = q.trim().toLowerCase()
     return fPayments.filter((pay) => {
-      if (!term) return true
       const r = requestMap.get(pay.request_id)
-      const hay = `${pay.reference_no} ${pay.method} ${r?.reference_code ?? ''} ${r?.document_types?.name ?? ''} ${actorName(pay.payer_id)}`.toLowerCase()
+      if (selectedUserId && pay.payer_id !== selectedUserId && r?.requester_id !== selectedUserId) return false
+      if (!term) return true
+      const p = profileMap.get(pay.payer_id)
+      const hay = `${pay.reference_no} ${pay.method} ${r?.reference_code ?? ''} ${r?.document_types?.name ?? ''} ${actorName(pay.payer_id)} ${p?.email ?? ''} ${p?.resident_code ?? ''}`.toLowerCase()
       return hay.includes(term)
     })
-  }, [fPayments, q, requestMap, actorName])
+  }, [fPayments, selectedUserId, q, requestMap, actorName, profileMap])
+
+  const logsPager = usePagination(filteredLogs, 10)
+  const paymentsPager = usePagination(filteredPayments, 10)
 
   if (loading) return <PageLoader />
 
@@ -327,8 +432,9 @@ export default function AdminReports() {
   const maxPurok = Math.max(1, ...byPurok.map((x) => x.count))
 
   const exportLogsCsv = () => {
+    const slug = selectedUser ? `-${(selectedUser.resident_code || selectedUser.id.slice(0, 8)).toLowerCase()}` : ''
     downloadCsv(
-      `onesitio-transaction-logs-${range}.csv`,
+      `onesitio-transaction-logs${slug}-${range}.csv`,
       ['Date/Time', 'Category', 'Title', 'Details', 'Actor', 'Reference', 'Amount (PHP)'],
       filteredLogs.map((l) => [fmtDateTime(l.at), l.category, l.title, l.detail, l.actor, l.reference, l.amount ?? '']),
     )
@@ -354,13 +460,13 @@ export default function AdminReports() {
       await sendEmailNotification(
         {
           toEmail: target,
-          toName: fullName(viewer) || 'Barangay Staff',
+          toName: fullName(viewer) || 'Barangay Admin',
           subject: '[OneSitio] EmailJS Test Notification',
           title: 'EmailJS is connected!',
           message: 'This test confirms OneSitio can send automatic email alerts for resident verifications, document request updates, and payment receipts.',
           referenceCode: 'TEST-EMAILJS',
           status: 'Connected',
-          actionPath: '/staff/logs',
+          actionPath: '/admin/logs',
         },
         { strict: true },
       )
@@ -399,13 +505,102 @@ export default function AdminReports() {
         </div>
       </div>
 
-      <div className="seg mb-4 no-print">
-        <button type="button" className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary reports</button>
-        <button type="button" className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>Transaction logs ({filteredLogs.length})</button>
-        <button type="button" className={tab === 'payments' ? 'active' : ''} onClick={() => setTab('payments')}>Payments ({filteredPayments.length})</button>
-        <button type="button" className={tab === 'catalog' ? 'active' : ''} onClick={() => setTab('catalog')}>Document fees</button>
-        <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>Barangay settings &amp; FAQs</button>
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 no-print">
+        <div className="seg">
+          <button type="button" className={tab === 'summary' ? 'active' : ''} onClick={() => setTab('summary')}>Summary reports</button>
+          <button type="button" className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>Transaction logs ({filteredLogs.length})</button>
+          <button type="button" className={tab === 'payments' ? 'active' : ''} onClick={() => setTab('payments')}>Payments ({filteredPayments.length})</button>
+          <button type="button" className={tab === 'catalog' ? 'active' : ''} onClick={() => setTab('catalog')}>Document fees</button>
+          <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>Barangay settings &amp; FAQs</button>
+        </div>
+
+        {/* Quick user lookup across all logs & payments */}
+        <div className="position-relative" style={{ minWidth: 270 }}>
+          <div className="input-group input-group-sm">
+            <span className="input-group-text bg-white"><i className="bi bi-person-search"></i></span>
+            <input
+              className="form-control"
+              placeholder={selectedUser ? `User: ${fullName(selectedUser) || selectedUser.email}` : 'Inspect a user’s logs (name, email, ID)…'}
+              value={userSearch}
+              onFocus={() => setUserMenuOpen(true)}
+              onBlur={() => window.setTimeout(() => setUserMenuOpen(false), 160)}
+              onChange={(e) => {
+                setUserSearch(e.target.value)
+                setUserMenuOpen(true)
+              }}
+              aria-label="Search user to inspect logs"
+            />
+            {selectedUser && (
+              <button type="button" className="btn btn-outline-secondary" onClick={() => pickUser('')} title="Clear user filter">
+                <i className="bi bi-x"></i>
+              </button>
+            )}
+          </div>
+          {userMenuOpen && (
+            <div
+              className="position-absolute end-0 mt-1 bg-white border rounded-3 shadow-sm overflow-auto"
+              style={{ zIndex: 30, width: '100%', minWidth: 300, maxHeight: 280 }}
+            >
+              {matchingUsers.length === 0 ? (
+                <div className="p-3 small text-muted text-center">No matching users</div>
+              ) : (
+                matchingUsers.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`w-100 text-start border-0 bg-transparent px-3 py-2 d-flex align-items-center gap-2 border-bottom ${selectedUserId === p.id ? 'bg-light' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault()
+                      pickUser(p.id)
+                    }}
+                  >
+                    <Avatar url={p.avatar_url} name={fullName(p) || p.email || '?'} size={28} />
+                    <div className="min-w-0 flex-grow-1">
+                      <div className="small fw-medium text-truncate">
+                        {fullName(p) || p.email || 'User'}{' '}
+                        {p.role !== 'resident' && <span className="text-muted text-uppercase">· {p.role}</span>}
+                      </div>
+                      <div className="small text-muted text-truncate mono" style={{ fontSize: '0.75rem' }}>
+                        {p.resident_code || '—'} · {p.email}
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
       </div>
+
+      {selectedUser && (tab === 'logs' || tab === 'payments') && (
+        <div className="panel panel-tight mb-3 d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div className="d-flex align-items-center gap-3">
+            <Avatar url={selectedUser.avatar_url} name={fullName(selectedUser) || selectedUser.email || '?'} size={44} />
+            <div>
+              <div className="d-flex flex-wrap align-items-center gap-2">
+                <span className="fw-semibold">{fullName(selectedUser) || selectedUser.email}</span>
+                <VerificationPill status={selectedUser.verification_status} />
+                {selectedUser.role !== 'resident' && <Pill tone="violet">{selectedUser.role.toUpperCase()}</Pill>}
+              </div>
+              <div className="small text-muted">
+                <span className="mono">{selectedUser.resident_code || '—'}</span> · {selectedUser.email}
+                {selectedUser.purok ? ` · ${selectedUser.purok}` : ''}
+                {' · '}
+                <strong>{filteredLogs.length}</strong> log{filteredLogs.length === 1 ? '' : 's'} ·{' '}
+                <strong>{peso(filteredPayments.reduce((s, p) => s + Number(p.amount), 0))}</strong> paid
+              </div>
+            </div>
+          </div>
+          <div className="d-flex flex-wrap gap-2 no-print">
+            <Link to={`/admin/residents/${selectedUser.id}`} className="btn btn-line btn-sm">
+              <i className="bi bi-person-vcard"></i> Open dossier
+            </Link>
+            <button type="button" className="btn btn-line btn-sm" onClick={() => pickUser('')}>
+              Show all users
+            </button>
+          </div>
+        </div>
+      )}
 
       {tab === 'summary' && (
         <div className="d-grid gap-4">
@@ -416,7 +611,7 @@ export default function AdminReports() {
               <Pill tone={emailReady ? 'green' : 'amber'}>{emailReady ? 'Configured' : 'Not configured'}</Pill>
               <span className="small text-muted">
                 {emailReady
-                  ? `Resident emails active${getAdminAlertEmail() ? ` · Staff inbox: ${getAdminAlertEmail()}` : ''}`
+                  ? `Resident emails active${getAdminAlertEmail() ? ` · Admin inbox: ${getAdminAlertEmail()}` : ''}`
                   : 'Add VITE_EMAILJS_SERVICE_ID, VITE_EMAILJS_TEMPLATE_ID & VITE_EMAILJS_PUBLIC_KEY in .env (see EMAILJS_SETUP.md)'}
               </span>
             </div>
@@ -559,7 +754,8 @@ export default function AdminReports() {
                 ['all', 'All'],
                 ['request', 'Requests'],
                 ['payment', 'Payments'],
-                ['verification', 'IDs'],
+                ['verification', 'Account & IDs'],
+                ['concern', 'Concerns'],
                 ['ledger', 'Ledger'],
                 ['dpwh', 'DPWH'],
                 ['report', 'Reports'],
@@ -583,7 +779,7 @@ export default function AdminReports() {
               <table className="data-table">
                 <thead><tr><th>Date &amp; time</th><th>Type</th><th>Event</th><th>Actor</th><th>Ref</th><th className="text-end">Amount</th></tr></thead>
                 <tbody>
-                  {filteredLogs.slice(0, 150).map((l) => (
+                  {logsPager.slice.map((l) => (
                     <tr key={l.id} className={l.link ? 'clickable' : ''} onClick={() => l.link && navigate(l.link)}>
                       <td className="small text-muted" style={{ whiteSpace: 'nowrap' }}>
                         <div>{fmtDateTime(l.at)}</div>
@@ -603,6 +799,7 @@ export default function AdminReports() {
                   ))}
                 </tbody>
               </table>
+              <Pagination page={logsPager.page} totalPages={logsPager.totalPages} total={logsPager.total} onChange={logsPager.setPage} />
             </div>
           )}
         </div>
@@ -627,10 +824,10 @@ export default function AdminReports() {
               <table className="data-table">
                 <thead><tr><th>Paid at</th><th>Resident</th><th>Request</th><th>Method</th><th>Receipt ref</th><th className="text-end">Amount</th></tr></thead>
                 <tbody>
-                  {filteredPayments.map((pay) => {
+                  {paymentsPager.slice.map((pay) => {
                     const r = requestMap.get(pay.request_id)
                     return (
-                      <tr key={pay.id} className="clickable" onClick={() => navigate(`/staff/requests?open=${pay.request_id}`)}>
+                      <tr key={pay.id} className="clickable" onClick={() => navigate(`/admin/requests?open=${pay.request_id}`)}>
                         <td className="small text-muted">{fmtDateTime(pay.created_at)}</td>
                         <td className="small fw-medium">{actorName(pay.payer_id)}</td>
                         <td className="small">
@@ -644,6 +841,7 @@ export default function AdminReports() {
                   })}
                 </tbody>
               </table>
+              <Pagination page={paymentsPager.page} totalPages={paymentsPager.totalPages} total={paymentsPager.total} onChange={paymentsPager.setPage} />
             </div>
           )}
         </div>
@@ -765,9 +963,16 @@ function DocumentCatalogManager({ docTypes, onSaved }: { docTypes: DocumentType[
 function BarangaySettingsManager() {
   const { settings, dbReady, refresh } = useSettings()
   const [form, setForm] = useState<BarangaySettings>(settings)
+  const [syncedDb, setSyncedDb] = useState(dbReady)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
+
+  // If SettingsProvider finishes loading from DB after mount, hydrate the form once
+  if (dbReady && !syncedDb) {
+    setSyncedDb(true)
+    setForm(settings)
+  }
 
   const set = <K extends keyof BarangaySettings>(k: K, v: BarangaySettings[K]) => setForm((f) => ({ ...f, [k]: v }))
 
@@ -782,6 +987,12 @@ function BarangaySettingsManager() {
   const removeFaq = (index: number) => setForm((f) => ({ ...f, faqs: f.faqs.filter((_, i) => i !== index) }))
 
   const save = async () => {
+    const openH = Math.max(0, Math.min(23, Number(form.open_hour) || 8))
+    const closeH = Math.max(1, Math.min(24, Number(form.close_hour) || 17))
+    if (openH >= closeH) {
+      setErr('Closing hour must be later than opening hour.')
+      return
+    }
     setSaving(true)
     setMsg('')
     setErr('')
@@ -792,8 +1003,8 @@ function BarangaySettingsManager() {
         barangay_name: form.barangay_name.trim(),
         hall_address: form.hall_address.trim(),
         office_hours_label: form.office_hours_label.trim(),
-        open_hour: Math.max(0, Math.min(23, Number(form.open_hour) || 8)),
-        close_hour: Math.max(1, Math.min(24, Number(form.close_hour) || 17)),
+        open_hour: openH,
+        close_hour: closeH,
         contact_phone: form.contact_phone?.trim() || null,
         contact_email: form.contact_email?.trim() || null,
         captain_name: form.captain_name.trim(),

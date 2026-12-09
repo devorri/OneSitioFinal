@@ -3,8 +3,10 @@ import { supabase } from '../../supabaseClient'
 import { usePageTitle } from '../../usePageTitle'
 import { errMsg, fmtDateTime, fundLabel, ledgerTypeLabel, peso } from '../../lib/format'
 import { verifyChain, type BlockCheck } from '../../lib/ledger'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { Fund, LedgerBlock, LedgerType, Project } from '../../lib/types'
 import { Modal, PageLoader } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 
 const ENTRY_TYPES: { value: LedgerType; label: string; sign: 1 | -1 }[] = [
   { value: 'allocation', label: 'Allocation (budget in)', sign: 1 },
@@ -35,6 +37,10 @@ export default function Ledger() {
       cancelled = true
     }
   }, [reload])
+
+  useRealtimeTables(['ledger_blocks', 'projects'], () => setReload((n) => n + 1))
+
+  const pager = usePagination(blocks ?? [], 10)
 
   if (blocks === null) return <PageLoader />
 
@@ -69,7 +75,7 @@ export default function Ledger() {
           <table className="data-table">
             <thead><tr><th>Block</th><th>Entry</th><th>Fund</th><th className="text-end">Amount</th><th>Reference</th><th>Hash</th><th></th></tr></thead>
             <tbody>
-              {blocks.map((b) => {
+              {pager.slice.map((b) => {
                 const c = checks?.get(b.block_number)
                 return (
                   <tr key={b.block_number}>
@@ -88,6 +94,7 @@ export default function Ledger() {
               })}
             </tbody>
           </table>
+          <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
         </div>
       </div>
 

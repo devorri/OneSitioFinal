@@ -11,6 +11,7 @@ export interface AuthState {
   isDpwh: boolean
   isRecovery: boolean
   clearRecovery: () => void
+  primeAuth: (session: Session, profile: Profile | null) => void
   refreshProfile: () => Promise<void>
   signOut: () => Promise<void>
 }
@@ -28,11 +29,11 @@ export const STAFF_ROLES = ['secretary', 'treasurer', 'captain', 'admin'] as con
 /** Where an account lands after signing in. */
 export function homeFor(role: string | null | undefined) {
   if (role === 'dpwh') return '/dpwh'
-  if (role && (STAFF_ROLES as readonly string[]).includes(role)) return '/staff'
+  if (role && (STAFF_ROLES as readonly string[]).includes(role)) return '/admin'
   return '/app'
 }
 
-/** Google/Facebook accounts start without address/birthday — they finish it on the profile page. */
+/** Google accounts start without address/birthday — they finish it on the profile page. */
 export function profileIncomplete(p: Profile | null) {
   return !p || !p.first_name || !p.last_name || !p.birth_date || !p.purok || !p.street_address
 }

@@ -4,8 +4,10 @@ import { supabase } from '../supabaseClient'
 import { useAuth } from '../auth/context'
 import { errMsg, fmtDateTime } from '../lib/format'
 import { mapsLink, reportReasonLabel, reportStatusMeta } from '../lib/projectChecklist'
+import { useRealtimeTables } from '../lib/realtime'
 import type { ProjectReport, ReportStatus } from '../lib/types'
 import { EmptyState, Modal, Pill, SkeletonRows } from './ui'
+import { Pagination, usePagination } from './Pagination'
 
 type Scope = 'staff' | 'dpwh' | 'mine'
 
@@ -19,19 +21,27 @@ export default function ReportsList({ scope, projectId, title = 'Citizen reports
 
   useEffect(() => {
     let cancelled = false
-    let q = supabase.from('project_reports').select('*, projects(title, location)').order('created_at', { ascending: false })
+    // Never fetch reporter_id for staff/admin/DPWH views so citizen reporters stay anonymous even in network payloads
+    const cols =
+      scope === 'mine'
+        ? '*, projects(title, location)'
+        : 'id, project_id, reason, details, evidence_path, latitude, longitude, status, response, handled_by, handled_at, created_at, projects(title, location)'
+    let q = supabase.from('project_reports').select(cols).order('created_at', { ascending: false })
     if (projectId) q = q.eq('project_id', projectId)
     if (scope === 'mine' && uid) q = q.eq('reporter_id', uid)
     if (filter === 'active') q = q.in('status', ['open', 'under_review'])
     q.then(({ data }) => {
-      if (!cancelled) setRows((data as ProjectReport[]) ?? [])
+      if (!cancelled) setRows((data as unknown as ProjectReport[]) ?? [])
     })
     return () => {
       cancelled = true
     }
   }, [projectId, filter, reload, scope, uid])
 
-  const projectLink = (id: string) => (scope === 'dpwh' ? `/dpwh/projects/${id}` : scope === 'staff' ? `/staff/projects/${id}` : `/projects/${id}`)
+  useRealtimeTables(['project_reports'], () => setReload((n) => n + 1), { debounceMs: 400 })
+
+  const pager = usePagination(rows ?? [], 10)
+  const projectLink = (id: string) => (scope === 'dpwh' ? `/dpwh/projects/${id}` : scope === 'staff' ? `/admin/projects/${id}` : `/projects/${id}`)
 
   return (
     <div className="panel">
@@ -59,7 +69,7 @@ export default function ReportsList({ scope, projectId, title = 'Citizen reports
             </thead>
             <tbody>
               {rows === null && <SkeletonRows rows={3} cols={projectId ? 3 : 4} />}
-              {rows?.map((r) => (
+              {pager.slice.map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => setOpen(r)}>
                   {!projectId && (
                     <td>
@@ -77,6 +87,7 @@ export default function ReportsList({ scope, projectId, title = 'Citizen reports
               ))}
             </tbody>
           </table>
+          {rows !== null && <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />}
         </div>
       )}
 
@@ -138,14 +149,19 @@ function ReportModal({ report, canHandle, projectHref, onClose, onSaved }: { rep
         <dt>Filed</dt><dd>{fmtDateTime(report.created_at)}{canHandle && <span className="text-muted"> · reporter kept anonymous</span>}</dd>
         {report.latitude != null && report.longitude != null && (
           <>
-            <dt>Reporter location</dt>
+            <dt>Site location</dt>
             <dd><a href={mapsLink(report.latitude, report.longitude)} target="_blank" rel="noreferrer"><i className="bi bi-geo-alt"></i> {report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}</a></dd>
           </>
         )}
         <dt>Status</dt><dd><Pill tone={reportStatusMeta[report.status].tone}>{reportStatusMeta[report.status].label}</Pill></dd>
         {!canHandle && <><dt>Response</dt><dd>{report.response || <span className="text-muted">Wala pang sagot.</span>}</dd></>}
       </dl>
-      {photo && <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Evidence" className="upload-preview mb-3" /></a>}
+      {photo && (
+        <div className="mb-3">
+          <div className="form-label">Submitted project site photo <span className="text-muted">(anonymous)</span></div>
+          <a href={photo} target="_blank" rel="noreferrer"><img src={photo} alt="Project site evidence" className="upload-preview" /></a>
+        </div>
+      )}
 
       {canHandle && (
         <div className="row g-2">

@@ -6,6 +6,9 @@ import { homeFor, STAFF_ROLES, useAuth } from '../auth/context'
 import { useClock } from '../lib/clock'
 import { forgetAccount, getRecentAccounts, rememberAccount, type RecentAccount } from '../lib/recent'
 import { fullName } from '../lib/format'
+import { flushPendingRegistrationUpload } from '../lib/pendingUpload'
+import { useCooldown, useStrikeLockout } from '../lib/rateLimit'
+import type { Profile } from '../lib/types'
 import SocialButtons from '../components/SocialButtons'
 import Avatar from '../components/Avatar'
 import { PageLoader } from '../components/ui'
@@ -53,7 +56,7 @@ const text = {
     manage: 'Pamahalaan ang mga account',
     done: 'Tapos na',
     residentSub: 'Residente',
-    staffSub: 'Barangay Staff',
+    staffSub: 'Barangay Admin',
     dpwhSub: 'DPWH Verifier',
     useAnother: 'Gumamit ng ibang account',
     back: 'Bumalik',
@@ -64,9 +67,9 @@ const text = {
     submitting: 'Nagla-log in…',
     or: 'o',
     google: 'Magpatuloy gamit ang Google',
-    facebook: 'Magpatuloy gamit ang Facebook',
     forgot: 'Nakalimutan ang password?',
-    resetSent: 'Nagpadala kami ng link sa iyong email para mag-reset ng password.',
+    resetSent: 'Nagpadala kami ng reset link at 6-digit code sa iyong email.',
+    enterResetCode: 'May 6-digit reset code ka na? Ilagay dito',
     needEmail: 'Ilagay muna ang iyong email sa itaas.',
     errEmpty: 'Ilagay ang iyong email at password.',
     errInvalid: 'Mali ang email o password.',
@@ -103,7 +106,7 @@ const text = {
     manage: 'Manage accounts',
     done: 'Done',
     residentSub: 'Resident',
-    staffSub: 'Barangay Staff',
+    staffSub: 'Barangay Admin',
     dpwhSub: 'DPWH Verifier',
     useAnother: 'Use another account',
     back: 'Back',
@@ -114,9 +117,9 @@ const text = {
     submitting: 'Logging in…',
     or: 'or',
     google: 'Continue with Google',
-    facebook: 'Continue with Facebook',
     forgot: 'Forgot password?',
-    resetSent: 'We sent a password reset link to your email.',
+    resetSent: 'We sent a password reset link and 6-digit code to your email.',
+    enterResetCode: 'Have a 6-digit reset code? Enter it here',
     needEmail: 'Enter your email above first.',
     errEmpty: 'Please enter your email and password.',
     errInvalid: 'Incorrect email or password.',
@@ -161,7 +164,7 @@ function PhStar({ className }: { className?: string }) {
 export default function Login() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { session, profile, loading } = useAuth()
+  const { session, profile, loading, primeAuth } = useAuth()
   const { now } = useClock()
   const passwordRef = useRef<HTMLInputElement>(null)
 
@@ -184,6 +187,8 @@ export default function Login() {
   const [error, setError] = useState<MsgKey | string | null>(null)
   const [info, setInfo] = useState<MsgKey | null>(null)
   const [resendingConfirm, setResendingConfirm] = useState(false)
+  const resendCd = useCooldown('auth-resend-confirm', 60)
+  const loginLock = useStrikeLockout('login-password', 3, 60)
 
   const from = (location.state as { from?: string } | null)?.from
 
@@ -216,37 +221,84 @@ export default function Login() {
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault()
     setInfo(null)
+    if (loginLock.locked) {
+      setError(
+        lang === 'fil'
+          ? `Hindi namin maproseso ang iyong request ngayon. Masyadong maraming maling password (3/3). Subukan ulit pagkatapos ng ${loginLock.label}.`
+          : `We cannot process your request right now. Too many failed password attempts (3/3). Please try again in ${loginLock.label}.`,
+      )
+      return
+    }
     if (!email.trim() || !password) {
       setError('errEmpty')
       return
     }
     setSubmitting(true)
     setError(null)
+    // Preload the most likely dashboard chunk while authenticating so navigation doesn't stall on Suspense
+    const picked = recent.find((r) => r.email.toLowerCase() === email.trim().toLowerCase())
+    if (picked?.staff) void import('./staff/StaffDashboard')
+    else if (picked?.role === 'dpwh') void import('./dpwh/DpwhDashboard')
+    else void import('./app/Dashboard')
+
     const { data, error: authError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
-    if (authError || !data.user) {
-      const msg = authError?.message ?? ''
-      setError(/invalid login/i.test(msg) ? 'errInvalid' : /not confirmed/i.test(msg) ? 'errUnconfirmed' : msg || 'errInvalid')
+    if (authError || !data.user || !data.session) {
+      const errText = authError?.message ?? ''
+      if (/not confirmed/i.test(errText)) {
+        setError('errUnconfirmed')
+      } else {
+        const res = loginLock.recordFailure()
+        if (res.locked) {
+          setError(
+            lang === 'fil'
+              ? 'Hindi namin maproseso ang iyong request ngayon. 3 sunod-sunod na maling password — subukan ulit pagkatapos ng 1 minuto.'
+              : 'We cannot process your request right now. 3 consecutive wrong passwords — please try again in 1 minute.',
+          )
+        } else {
+          const base = /invalid login/i.test(errText) || !errText ? t.errInvalid : errText
+          setError(
+            lang === 'fil'
+              ? `${base} (${res.attemptsLeft} na lang bago mag-1 minutong timeout)`
+              : `${base} (${res.attemptsLeft} attempt${res.attemptsLeft === 1 ? '' : 's'} left before 1-minute timeout)`,
+          )
+        }
+      }
       setSubmitting(false)
       return
     }
-    const { data: prof } = await supabase.from('profiles').select('first_name,last_name,role,avatar_url').eq('id', data.user.id).maybeSingle()
-    const staff = !!prof && (STAFF_ROLES as readonly string[]).includes(prof.role)
-    const home = homeFor(prof?.role)
-    rememberAccount({ email: email.trim(), name: prof ? fullName(prof) || email.trim() : email.trim(), staff, role: prof?.role ?? null, avatar: prof?.avatar_url ?? null })
+    loginLock.reset()
+    const { data: prof } = await supabase.from('profiles').select('*').eq('id', data.user.id).maybeSingle()
+    let fullProf = (prof as Profile | null) ?? null
+
+    // If this resident just confirmed their email after registering in this browser, auto-submit their queued ID & selfie now
+    if (fullProf && fullProf.role === 'resident' && fullProf.verification_status === 'unverified' && !fullProf.id_image_path) {
+      const flushed = await flushPendingRegistrationUpload(fullProf)
+      if (flushed === 'uploaded') {
+        const { data: fresh } = await supabase.from('profiles').select('*').eq('id', data.user.id).maybeSingle()
+        if (fresh) fullProf = fresh as Profile
+      }
+    }
+
+    const staff = !!fullProf && (STAFF_ROLES as readonly string[]).includes(fullProf.role)
+    const home = homeFor(fullProf?.role)
+    // Start loading the exact target chunk immediately if it differed from our guess
+    if (staff) void import('./staff/StaffDashboard')
+    else if (fullProf?.role === 'dpwh') void import('./dpwh/DpwhDashboard')
+    else void import('./app/Dashboard')
+
+    // Prime AuthProvider immediately so RequireStaff/RequireAuth don't flash the fullscreen splash or refetch profiles
+    primeAuth(data.session, fullProf)
+    rememberAccount({ email: email.trim(), name: fullProf ? fullName(fullProf) || email.trim() : email.trim(), staff, role: fullProf?.role ?? null, avatar: fullProf?.avatar_url ?? null })
     navigate(from ?? home, { replace: true })
   }
 
-  const forgot = async () => {
-    setError(null)
-    if (!email.trim()) {
-      setInfo('needEmail')
-      return
-    }
-    await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/reset-password` })
-    setInfo('resetSent')
+  const forgot = () => {
+    const q = email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ''
+    navigate(`/reset-password${q}`)
   }
 
   const resendVerification = async () => {
+    if (resendCd.active) return
     if (!email.trim()) {
       setInfo('needEmail')
       return
@@ -261,6 +313,7 @@ export default function Login() {
     if (resendErr) {
       setError(resendErr.message)
     } else {
+      resendCd.trigger()
       setError(null)
       setInfo('resendSent')
     }
@@ -347,7 +400,19 @@ export default function Login() {
                   <h2 className="flex-grow-1">{t.loginTitle}</h2>
                 </div>
 
-                {error && (
+                {loginLock.locked && (
+                  <div className="alert alert-danger py-2 px-3 small d-flex align-items-start gap-2 mb-3" role="alert">
+                    <i className="bi bi-exclamation-octagon-fill mt-1 flex-shrink-0"></i>
+                    <div>
+                      {lang === 'fil' ? (
+                        <><strong>Hindi namin maproseso ang iyong request ngayon.</strong> 3 sunod-sunod na maling password. Subukan ulit pagkatapos ng <strong>{loginLock.label}</strong>.</>
+                      ) : (
+                        <><strong>We cannot process your request right now.</strong> Too many failed password attempts (3/3). Please try again in <strong>{loginLock.label}</strong>.</>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {error && !loginLock.locked && (
                   <div className="alert alert-danger py-2 px-3 small d-flex align-items-start gap-2 mb-3">
                     <i className="bi bi-exclamation-circle mt-1"></i>
                     <div>
@@ -357,18 +422,28 @@ export default function Login() {
                           type="button"
                           className="btn btn-link btn-sm p-0 mt-1 text-danger fw-semibold"
                           onClick={resendVerification}
-                          disabled={resendingConfirm}
+                          disabled={resendingConfirm || resendCd.active}
                         >
-                          {resendingConfirm ? 'Sending…' : t.resendConfirm}
+                          {resendingConfirm ? 'Sending…' : resendCd.active ? `${t.resendConfirm} (${resendCd.label})` : t.resendConfirm}
                         </button>
                       )}
                     </div>
                   </div>
                 )}
                 {info && (
-                  <div className="alert alert-light border py-2 px-3 small d-flex align-items-center gap-2 mb-3">
-                    <i className="bi bi-info-circle"></i>
-                    <div>{msg(info)}</div>
+                  <div className="alert alert-light border py-2 px-3 small d-flex align-items-start gap-2 mb-3">
+                    <i className="bi bi-info-circle mt-1"></i>
+                    <div>
+                      <div>{msg(info)}</div>
+                      {info === 'resetSent' && (
+                        <Link
+                          to={`/reset-password?email=${encodeURIComponent(email.trim())}`}
+                          className="d-inline-block mt-1 fw-semibold"
+                        >
+                          {t.enterResetCode} &rarr;
+                        </Link>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -398,12 +473,14 @@ export default function Login() {
                     </button>
                   </div>
 
-                  <button type="submit" className="os-btn os-btn-primary mt-2" disabled={submitting}>
+                  <button type="submit" className="os-btn os-btn-primary mt-2" disabled={submitting || loginLock.locked}>
                     {submitting ? (
                       <>
                         <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
                         {t.submitting}
                       </>
+                    ) : loginLock.locked ? (
+                      lang === 'fil' ? `Maghintay ng ${loginLock.label}` : `Locked · wait ${loginLock.label}`
                     ) : (
                       t.submit
                     )}
@@ -411,11 +488,13 @@ export default function Login() {
                 </form>
 
                 <div className="text-center mt-3">
-                  <button type="button" className="os-link-btn" onClick={forgot}>{t.forgot}</button>
+                  <button type="button" className="os-link-btn" onClick={forgot}>
+                    {t.forgot}
+                  </button>
                 </div>
 
                 <div className="os-divider"><span>{t.or}</span></div>
-                <SocialButtons googleLabel={t.google} facebookLabel={t.facebook} />
+                <SocialButtons googleLabel={t.google} />
               </>
             )}
 

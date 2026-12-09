@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { FULL_CROP, loadBitmap, renderRotated, scanId, scanIdWithAi, type CropRect, type OcrResult } from '../lib/ocr'
 import { ageFrom, errMsg, fmtDate } from '../lib/format'
+import { useCooldown } from '../lib/rateLimit'
 
 interface Props {
   file: File | null
@@ -24,6 +25,7 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
   const [error, setError] = useState('')
   const [result, setResult] = useState<OcrResult | null>(null)
   const [showText, setShowText] = useState(false)
+  const aiScanCd = useCooldown('ai-smart-read', 30)
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -64,11 +66,12 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
   }
 
   const scanAi = async () => {
-    if (!file) return
+    if (!file || aiScanCd.active) return
     setAiScanning(true)
     setError('')
     try {
       const r = await scanIdWithAi(file)
+      aiScanCd.trigger()
       setResult(r)
       setRotation(0)
       setCrop(FULL_CROP)
@@ -206,9 +209,9 @@ export default function IdScanner({ file, onFile, onScanned }: Props) {
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdjusting(true)} disabled={aiScanning}>
                     <i className="bi bi-crop"></i> Adjust photo
                   </button>
-                  <button type="button" className="btn btn-line btn-sm" onClick={scanAi} disabled={aiScanning}>
+                  <button type="button" className="btn btn-line btn-sm" onClick={scanAi} disabled={aiScanning || aiScanCd.active}>
                     {aiScanning ? <span className="spinner-border spinner-border-sm" aria-hidden="true"></span> : <i className="bi bi-stars"></i>}
-                    {aiScanning ? 'Reading with AI…' : 'AI Smart Read'}
+                    {aiScanning ? 'Reading with AI…' : aiScanCd.active ? `Wait ${aiScanCd.label}` : 'AI Smart Read'}
                   </button>
                 </div>
               )

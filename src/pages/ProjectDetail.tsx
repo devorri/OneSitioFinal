@@ -5,8 +5,9 @@ import { useProjectBundle } from '../lib/useProject'
 import { missingRequirements } from '../lib/projectChecklist'
 import { checkFileIntegrity } from '../lib/projectFiles'
 import ProjectFilesPanel from '../components/ProjectFilesPanel'
+import ProjectPhotoGallery from '../components/ProjectPhotoGallery'
 import { ProjectSiteMap } from '../components/ProjectMap'
-import { ProjectSummary, VerificationHistory } from '../components/ProjectSummary'
+import { ProjectMilestonesCard, ProjectSummary, VerificationHistory } from '../components/ProjectSummary'
 import ReportProjectModal from '../components/ReportProjectModal'
 import { EmptyState, PageLoader } from '../components/ui'
 
@@ -44,11 +45,13 @@ export default function ProjectDetail() {
       <div className="row g-4">
         <div className="col-lg-8 d-flex flex-column gap-4">
           <ProjectSummary project={p} reports={data.reports} publicText />
+          <ProjectPhotoGallery project={p} files={data.files} />
           <ProjectSiteMap project={p} files={data.files} />
           <ProjectFilesPanel project={p} files={data.files} mode="view" />
         </div>
 
         <div className="col-lg-4 d-flex flex-column gap-4">
+          <ProjectMilestonesCard files={data.files} />
           <div className="panel">
             <h2 className="h6">May mali ba sa proyektong ito?</h2>
             <p className="small text-muted">

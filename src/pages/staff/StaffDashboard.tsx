@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient'
 import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { fmtDate, peso, pesoRound } from '../../lib/format'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest, FundSummary } from '../../lib/types'
 import { EmptyState, PageLoader, PaymentPill, RequestStatusPill } from '../../components/ui'
 
@@ -15,13 +16,14 @@ interface Stats {
 }
 
 export default function StaffDashboard() {
-  usePageTitle('Staff overview • OneSitio')
+  usePageTitle('Admin overview • OneSitio')
   const { profile } = useAuth()
   const navigate = useNavigate()
   const [stats, setStats] = useState<Stats | null>(null)
   const [recent, setRecent] = useState<DocumentRequest[]>([])
   const [funds, setFunds] = useState<FundSummary[]>([])
   const [lookup, setLookup] = useState('')
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -42,17 +44,19 @@ export default function StaffDashboard() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reload])
+
+  useRealtimeTables(['profiles', 'document_requests', 'payments', 'ledger_blocks'], () => setReload((n) => n + 1))
 
   if (!stats) return <PageLoader />
 
   const collected = funds.reduce((s, f) => s + Number(f.collected), 0)
 
   const cards = [
-    { label: 'IDs to verify', value: stats.verifications, to: '/staff/residents' },
-    { label: 'Requests to process', value: stats.open, to: '/staff/requests' },
-    { label: 'Awaiting payment', value: stats.toPay, to: '/staff/requests?filter=approved' },
-    { label: 'Ready for pickup', value: stats.ready, to: '/staff/requests?filter=ready' },
+    { label: 'IDs to verify', value: stats.verifications, to: '/admin/residents' },
+    { label: 'Requests to process', value: stats.open, to: '/admin/requests' },
+    { label: 'Awaiting payment', value: stats.toPay, to: '/admin/requests?filter=approved' },
+    { label: 'Ready for pickup', value: stats.ready, to: '/admin/requests?filter=ready' },
   ]
 
   const doLookup = (e: FormEvent) => {
@@ -60,10 +64,10 @@ export default function StaffDashboard() {
     const term = lookup.trim()
     if (!term) return
     if (/^REQ-/i.test(term)) {
-      navigate(`/staff/requests?filter=all&q=${encodeURIComponent(term)}`)
+      navigate(`/admin/requests?filter=all&q=${encodeURIComponent(term)}`)
       return
     }
-    navigate(`/staff/residents?q=${encodeURIComponent(term)}`)
+    navigate(`/admin/residents?q=${encodeURIComponent(term)}`)
   }
 
   return (
@@ -85,7 +89,7 @@ export default function StaffDashboard() {
             />
             <button type="submit" className="btn btn-line btn-sm"><i className="bi bi-search"></i> Search</button>
           </form>
-          <Link to="/staff/logs" className="btn btn-ink btn-sm"><i className="bi bi-journal-text"></i> Logs &amp; reports</Link>
+          <Link to="/admin/logs" className="btn btn-ink btn-sm"><i className="bi bi-journal-text"></i> Logs &amp; reports</Link>
         </div>
       </div>
 
@@ -105,7 +109,7 @@ export default function StaffDashboard() {
           <div className="panel h-100">
             <div className="panel-head">
               <h2>Latest requests</h2>
-              <Link to="/staff/requests" className="small">View all</Link>
+              <Link to="/admin/requests" className="small">View all</Link>
             </div>
             {recent.length === 0 ? (
               <EmptyState title="No requests yet" />
@@ -115,7 +119,7 @@ export default function StaffDashboard() {
                   <thead><tr><th>Request</th><th>Resident</th><th>Filed</th><th>Fee</th><th className="text-end">Status</th></tr></thead>
                   <tbody>
                     {recent.map((r) => (
-                      <tr key={r.id} className="clickable" onClick={() => navigate(`/staff/requests?open=${r.id}`)}>
+                      <tr key={r.id} className="clickable" onClick={() => navigate(`/admin/requests?open=${r.id}`)}>
                         <td>
                           <div className="fw-medium">{r.document_types?.name}</div>
                           <div className="small text-muted mono">{r.reference_code}</div>
@@ -141,8 +145,8 @@ export default function StaffDashboard() {
             </div>
             <p className="small text-muted">Every payment is added to the public ledger automatically.</p>
             <div className="d-flex flex-wrap gap-2">
-              <Link to="/staff/ledger" className="btn btn-line btn-sm">Open ledger</Link>
-              <Link to="/staff/logs" className="btn btn-line btn-sm">Logs &amp; reports</Link>
+              <Link to="/admin/ledger" className="btn btn-line btn-sm">Open ledger</Link>
+              <Link to="/admin/logs" className="btn btn-line btn-sm">Logs &amp; reports</Link>
             </div>
           </div>
         </div>

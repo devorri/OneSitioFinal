@@ -8,8 +8,10 @@ import { compressImage } from '../../lib/imageOpt'
 import { FUND_SOURCES, PROCUREMENT_MODES } from '../../lib/projectChecklist'
 import { currentPosition } from '../../lib/projectFiles'
 import { loadReportCounts } from '../../lib/useProject'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { Project, ProjectStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 import { ReportCountChip, VerificationBadge } from '../../components/ProjectBits'
 import { ProjectsOverviewMap } from '../../components/ProjectMap'
 
@@ -20,6 +22,7 @@ export default function Projects() {
   const [rows, setRows] = useState<Project[] | null>(null)
   const [counts, setCounts] = useState<Map<string, { open: number; total: number }>>(new Map())
   const [creating, setCreating] = useState(false)
+  const [reload, setReload] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -31,7 +34,11 @@ export default function Projects() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [reload])
+
+  useRealtimeTables(['projects', 'project_reports'], () => setReload((n) => n + 1))
+
+  const pager = usePagination(rows ?? [], 10)
 
   if (rows === null) return <PageLoader />
 
@@ -48,7 +55,7 @@ export default function Projects() {
       </div>
 
       <div className="mb-4">
-        <ProjectsOverviewMap projects={rows} linkBase="/staff/projects" height={300} />
+        <ProjectsOverviewMap projects={rows} linkBase="/admin/projects" height={300} />
       </div>
 
       <div className="panel">
@@ -59,11 +66,11 @@ export default function Projects() {
             <table className="data-table">
               <thead><tr><th>Project</th><th>Budget</th><th>Contractor</th><th>Progress</th><th>DPWH</th><th className="text-end">Status</th></tr></thead>
               <tbody>
-                {rows.map((p) => {
+                {pager.slice.map((p) => {
                   const c = counts.get(p.id)
                   const sched = projectScheduleInfo(p, now)
                   return (
-                    <tr key={p.id} className="clickable" onClick={() => navigate(`/staff/projects/${p.id}`)}>
+                    <tr key={p.id} className="clickable" onClick={() => navigate(`/admin/projects/${p.id}`)}>
                       <td>
                         <div className="fw-medium">{p.title}</div>
                         <div className="small text-muted">{p.location} · {fmtDate(p.start_date)}</div>
@@ -87,6 +94,7 @@ export default function Projects() {
                 })}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>
@@ -95,7 +103,7 @@ export default function Projects() {
         <ProjectModal
           project={null}
           onClose={() => setCreating(false)}
-          onSaved={(id) => navigate(`/staff/projects/${id}`)}
+          onSaved={(id) => navigate(`/admin/projects/${id}`)}
         />
       )}
     </>
@@ -120,7 +128,6 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
     contractor_license: project?.contractor_license ?? '',
     contractor_address: project?.contractor_address ?? '',
     status: (project?.status ?? 'proposed') as ProjectStatus,
-    progress: project?.progress ?? 0,
     image_url: project?.image_url ?? '',
     start_date: project?.start_date ?? '',
     end_date: project?.end_date ?? '',
@@ -180,8 +187,9 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
         contractor: f.contractor.trim() || null,
         contractor_license: f.contractor_license.trim() || null,
         contractor_address: f.contractor_address.trim() || null,
-        status: f.status,
-        progress: Math.max(0, Math.min(100, Number(f.progress) || 0)),
+        // New projects always begin at Proposed · 0% until milestone documents & geotagged photos are uploaded
+        status: project ? (f.status === 'completed' && (project.progress ?? 0) < 100 ? project.status : f.status) : ('proposed' as ProjectStatus),
+        progress: project ? project.progress : 0,
         image_url: imageUrl,
         start_date: f.start_date || null,
         end_date: f.end_date || null,
@@ -295,17 +303,40 @@ export function ProjectModal({ project, onClose, onSaved }: { project: Project |
           <input className="form-control" value={f.contractor_address} onChange={(e) => set('contractor_address', e.target.value)} />
         </div>
 
-        <div className="col-12 form-section">Status</div>
-        <div className="col-md-4">
-          <label className="form-label">Status</label>
-          <select className="form-select" value={f.status} onChange={(e) => set('status', e.target.value as ProjectStatus)}>
-            {(Object.keys(projectStatusMeta) as ProjectStatus[]).map((s) => <option key={s} value={s}>{projectStatusMeta[s].label}</option>)}
-          </select>
-        </div>
-        <div className="col-md-8">
-          <label className="form-label">Progress: {f.progress}%</label>
-          <input type="range" className="form-range" min={0} max={100} step={5} value={f.progress} onChange={(e) => set('progress', Number(e.target.value))} />
-        </div>
+        <div className="col-12 form-section">Status &amp; milestones</div>
+        {project ? (
+          <>
+            <div className="col-md-5">
+              <label className="form-label">Phase status</label>
+              <select className="form-select" value={f.status} onChange={(e) => set('status', e.target.value as ProjectStatus)}>
+                <option value="proposed">{projectStatusMeta.proposed.label}</option>
+                <option value="ongoing">{projectStatusMeta.ongoing.label}</option>
+                <option value="completed" disabled={project.progress < 100}>
+                  {projectStatusMeta.completed.label}{project.progress < 100 ? ' (requires 100% milestone proofs)' : ''}
+                </option>
+              </select>
+            </div>
+            <div className="col-md-7">
+              <label className="form-label">Milestone progress: <strong>{project.progress}%</strong> (auto-calculated)</label>
+              <div className="progress-thin mt-2" style={{ height: 10 }}>
+                <span style={{ width: `${project.progress}%` }}></span>
+              </div>
+              <div className="form-text">
+                Scales automatically from uploaded milestone PDFs &amp; geotagged photos — manual editing is disabled to prevent fake progress.
+              </div>
+            </div>
+          </>
+        ) : (
+          <div className="col-12">
+            <div className="note">
+              <i className="bi bi-flag"></i>
+              <span className="small">
+                New projects start at <strong>Proposed · 0%</strong>. Progress scales automatically across 5 fixed milestones as you upload required documents &amp; geotagged photos:
+                {' '}<strong>Planning (20%)</strong> → <strong>Procurement (15%)</strong> → <strong>Award (20%)</strong> → <strong>Implementation (25%)</strong> → <strong>Completion (20%)</strong>.
+              </span>
+            </div>
+          </div>
+        )}
         <div className="col-md-6">
           <label className="form-label">Start date</label>
           <input type="date" className="form-control" value={f.start_date} onChange={(e) => set('start_date', e.target.value)} />

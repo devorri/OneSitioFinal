@@ -273,6 +273,20 @@ export function Modal({
   )
 }
 
+/** Red alert shown whenever an anti-spam or lockout request timeout is active. */
+export function TimeoutAlert({ label, detail, className = 'mb-3' }: { label: string; detail?: string; className?: string }) {
+  return (
+    <div className={`alert alert-danger py-2 px-3 small d-flex align-items-start gap-2 ${className}`} role="alert">
+      <i className="bi bi-exclamation-octagon-fill mt-1 flex-shrink-0"></i>
+      <div>
+        <strong>We cannot process your request right now.</strong>{' '}
+        {detail ? `${detail} ` : ''}
+        Please try again in <strong>{label}</strong>.
+      </div>
+    </div>
+  )
+}
+
 /** Philippine flag sun */
 export function PhSun({ className, size = 20 }: { className?: string; size?: number }) {
   return (

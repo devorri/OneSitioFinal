@@ -42,6 +42,7 @@ export interface Profile {
   last_name: string
   suffix: string | null
   birth_date: string | null
+  gender?: string | null
   civil_status: string | null
   mobile: string | null
   purok: string | null
@@ -69,6 +70,7 @@ export interface HouseholdMember {
   head_id: string
   full_name: string
   relationship: string
+  gender?: string | null
   birth_date: string | null
   created_at: string
 }
@@ -200,7 +202,7 @@ export type ReportStatus = 'open' | 'under_review' | 'resolved' | 'dismissed'
 export interface ProjectReport {
   id: string
   project_id: string
-  reporter_id: string
+  reporter_id?: string
   reason: ReportReason
   details: string
   evidence_path: string | null
@@ -327,4 +329,27 @@ export interface CommunityConcern {
   created_at: string
   updated_at: string
   profiles?: Pick<Profile, 'first_name' | 'last_name' | 'resident_code' | 'email' | 'mobile' | 'purok'> | null
+}
+
+export type NameChangeStatus = 'pending' | 'approved' | 'rejected'
+
+export interface NameChangeRequest {
+  id: string
+  user_id: string
+  old_first_name: string
+  old_middle_name: string | null
+  old_last_name: string
+  old_suffix: string | null
+  new_first_name: string
+  new_middle_name: string | null
+  new_last_name: string
+  new_suffix: string | null
+  reason: string
+  status: NameChangeStatus
+  admin_note: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+  profiles?: Pick<Profile, 'first_name' | 'last_name' | 'resident_code' | 'email' | 'purok' | 'avatar_url' | 'verification_status'> | null
 }

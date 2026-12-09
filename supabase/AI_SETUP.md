@@ -19,14 +19,15 @@ Supabase Dashboard → **SQL Editor** → run `supabase/ai_and_admin.sql` (adds 
 2. Click **Create API key** and copy the key (`AIza...`)
 
 ## 3. Set the secret & deploy the Edge Function
+You can set the secret either in **Supabase Dashboard → Edge Functions → Secrets** (`GEMINI_API_KEY`) or via CLI:
 ```bash
-supabase secrets set GEMINI_API_KEY=AIzaSyXXXXXXXXXXXX
+supabase secrets set GEMINI_API_KEY=your_api_key_here
 supabase functions deploy ai-verify-id
 ```
 
-Optional: to pin a specific Gemini model instead of `gemini-flash-latest`:
+Optional: to pin a different Gemini model instead of the default `gemini-3.5-flash-lite`:
 ```bash
-supabase secrets set GEMINI_MODEL=gemini-2.5-flash
+supabase secrets set GEMINI_MODEL=gemini-flash-lite-latest
 ```
 
 ## 4. Test it

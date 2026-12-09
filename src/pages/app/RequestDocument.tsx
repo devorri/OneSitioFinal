@@ -5,8 +5,9 @@ import { useAuth } from '../../auth/context'
 import { usePageTitle } from '../../usePageTitle'
 import { errMsg, fullName, peso } from '../../lib/format'
 import { sendAdminEmail, sendEmailNotification } from '../../lib/emailjs'
+import { useCooldown } from '../../lib/rateLimit'
 import type { DocumentType, HouseholdMember } from '../../lib/types'
-import { PageLoader } from '../../components/ui'
+import { PageLoader, TimeoutAlert } from '../../components/ui'
 import VerificationNotice from './VerificationNotice'
 
 const PURPOSES = ['Employment', 'School enrollment', 'Bank account', 'Postal ID', 'NBI / Police clearance', 'Medical assistance', 'Scholarship', 'Business permit']
@@ -24,6 +25,7 @@ export default function RequestDocument() {
   const [purpose, setPurpose] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const reqCd = useCooldown(`doc-req:${profile?.id ?? 'anon'}`, 60)
 
   useEffect(() => {
     if (!profile) return
@@ -48,6 +50,7 @@ export default function RequestDocument() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (reqCd.active) return setError(`We cannot process your request right now. Please try again in ${reqCd.label}.`)
     if (!selected) return setError('Choose a document.')
     if (!purpose.trim()) return setError('Tell us what the document is for.')
     setSubmitting(true)
@@ -65,6 +68,7 @@ export default function RequestDocument() {
       .single()
     setSubmitting(false)
     if (insErr) return setError(errMsg(insErr))
+    reqCd.trigger()
     const reqName = fullName(profile) || profile.email || 'Resident'
     void sendEmailNotification({
       toEmail: profile.email,
@@ -82,7 +86,7 @@ export default function RequestDocument() {
       message: `${reqName} requested ${selected.name} for ${data.beneficiary_name} (${purpose.trim()}).`,
       referenceCode: data.reference_code,
       status: 'Submitted',
-      actionPath: `/staff/requests?open=${data.id}`,
+      actionPath: `/admin/requests?open=${data.id}`,
     })
     navigate(`/app/requests/${data.id}`, { replace: true })
   }
@@ -97,6 +101,7 @@ export default function RequestDocument() {
       </div>
 
       <VerificationNotice profile={profile} />
+      {reqCd.active && <TimeoutAlert label={reqCd.label} detail="You recently submitted a document request." />}
 
       <form onSubmit={submit} className="row g-4">
         <div className="col-lg-8 d-grid gap-4">
@@ -152,9 +157,9 @@ export default function RequestDocument() {
               {selected && Number(selected.fee) > 0 ? 'You’ll pay after the secretary approves your request.' : 'Free documents go straight to processing after approval.'}
             </p>
             {error && <div className="field-error mb-2">{error}</div>}
-            <button className="btn btn-ink w-100" disabled={!verified || submitting || !selected}>
+            <button className="btn btn-ink w-100" disabled={!verified || submitting || !selected || reqCd.active}>
               {submitting && <span className="spinner-border spinner-border-sm" aria-hidden="true"></span>}
-              Submit request
+              {reqCd.active ? `Wait ${reqCd.label} before next request` : 'Submit request'}
             </button>
             {!verified && <div className="form-text text-center">Available once your account is verified.</div>}
           </div>

@@ -4,11 +4,12 @@ import { profileIncomplete, useAuth } from './context'
 import { PageLoader } from '../components/ui'
 
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { session, profile, loading, isDpwh } = useAuth()
+  const { session, profile, loading, isStaff, isDpwh } = useAuth()
   const location = useLocation()
 
   if (loading) return <PageLoader fullscreen />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (isStaff) return <Navigate to="/admin" replace />
   if (isDpwh) return <Navigate to="/dpwh" replace />
   if (profileIncomplete(profile) && location.pathname !== '/app/profile') {
     return <Navigate to="/app/profile?setup=1" replace />
@@ -32,6 +33,6 @@ export function RequireDpwh({ children }: { children: ReactNode }) {
 
   if (loading) return <PageLoader fullscreen />
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />
-  if (!isDpwh) return <Navigate to={isStaff ? '/staff' : '/app'} replace />
+  if (!isDpwh) return <Navigate to={isStaff ? '/admin' : '/app'} replace />
   return <>{children}</>
 }

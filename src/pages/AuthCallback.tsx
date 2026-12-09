@@ -4,9 +4,8 @@ import type { EmailOtpType } from '@supabase/supabase-js'
 import { supabase } from '../supabaseClient'
 import { homeFor, profileIncomplete, STAFF_ROLES, useAuth } from '../auth/context'
 import { clearInitialAuthParams, friendlyAuthError, readCallbackParams, type AuthCallbackParams } from '../lib/authRedirect'
-import { clearPendingUpload, loadPendingUpload } from '../lib/pendingUpload'
-import { uploadResidentFile } from '../lib/storage'
-import { sendAdminEmail, sendEmailNotification } from '../lib/emailjs'
+import { flushPendingRegistrationUpload } from '../lib/pendingUpload'
+import { useCooldown } from '../lib/rateLimit'
 import { rememberAccount } from '../lib/recent'
 import { errMsg, fullName } from '../lib/format'
 import { PageLoader } from '../components/ui'
@@ -90,7 +89,7 @@ function runTokenExchange(params: AuthCallbackParams): Promise<string | null> {
   return task
 }
 
-/** Landing page after email verification, password reset, or Google / Facebook sign-in. */
+/** Landing page after email verification, password reset, or Google sign-in. */
 export default function AuthCallback() {
   const { session, profile, loading, isRecovery, refreshProfile } = useAuth()
   const navigate = useNavigate()
@@ -111,8 +110,17 @@ export default function AuthCallback() {
   const [resending, setResending] = useState(false)
   const [resendMsg, setResendMsg] = useState('')
   const [resendErr, setResendErr] = useState('')
+  const resendCd = useCooldown('callback-resend-confirm', 60)
 
   const finalizingRef = useRef(false)
+
+  // Clear boot snapshot & stale error hash once captured in state so "Go to login" never bounces back here
+  useEffect(() => {
+    clearInitialAuthParams()
+    if (urlError && (window.location.search || window.location.hash)) {
+      window.history.replaceState({}, '', '/auth/callback')
+    }
+  }, [urlError])
 
   // Step 1: Exchange URL token_hash / code / hash tokens if present
   useEffect(() => {
@@ -167,47 +175,16 @@ export default function AuthCallback() {
 
       // If this resident registered while "Confirm email" was ON, finish their queued ID + selfie upload automatically
       if (profile && profile.role === 'resident' && profile.verification_status === 'unverified' && !profile.id_image_path) {
-        const pending = await loadPendingUpload(profile.email)
-        if (pending) {
-          setStatusLabel('Email verified! Submitting your ID and selfie…')
-          try {
-            const idPath = await uploadResidentFile(profile.id, 'id', pending.idFile, pending.idExt)
-            const selfiePath = await uploadResidentFile(profile.id, 'selfie', pending.selfie, 'jpg')
-            const { error: upErr } = await supabase
-              .from('profiles')
-              .update({ id_image_path: idPath, selfie_path: selfiePath, verification_status: 'pending' })
-              .eq('id', profile.id)
-            if (upErr) throw upErr
-
-            await clearPendingUpload(profile.email)
-            const full = [pending.firstName, pending.lastName].filter(Boolean).join(' ') || profile.email || 'Resident'
-            void sendEmailNotification({
-              toEmail: profile.email,
-              toName: full,
-              subject: '[OneSitio] Email Verified & ID Received',
-              title: 'Your ID is under review',
-              message: 'Your email is verified and your valid ID and selfie have been forwarded to the Barangay Secretary for review.',
-              referenceCode: profile.resident_code,
-              status: 'Pending review',
-              actionPath: '/app/profile',
-            })
-            void sendAdminEmail({
-              subject: `[OneSitio] New ID Verification: ${full}`,
-              title: 'New resident ID submitted',
-              message: `${full} (${pending.purok}) verified their email and submitted a ${pending.idType} and selfie for verification.`,
-              referenceCode: profile.resident_code,
-              status: 'Pending review',
-              actionPath: `/staff/residents/${profile.id}`,
-            })
-            await refreshProfile()
-            navigate('/app?verified_email=submitted', { replace: true })
-            return
-          } catch {
-            // Keep graceful fallback — let resident upload on Profile & ID
-            await clearPendingUpload(profile.email)
-            navigate('/app/profile?verified_email=upload_failed', { replace: true })
-            return
-          }
+        setStatusLabel('Email verified! Checking your ID submission…')
+        const flushResult = await flushPendingRegistrationUpload(profile)
+        if (flushResult === 'uploaded') {
+          await refreshProfile()
+          navigate('/app?verified_email=submitted', { replace: true })
+          return
+        }
+        if (flushResult === 'failed') {
+          navigate('/app/profile?verified_email=upload_failed', { replace: true })
+          return
         }
 
         // Confirmed on another device/browser (no saved files): take straight to Profile & ID to upload ID/selfie
@@ -231,6 +208,7 @@ export default function AuthCallback() {
 
   const handleResend = async (e: FormEvent) => {
     e.preventDefault()
+    if (resendCd.active) return
     setResendErr('')
     setResendMsg('')
     const trimmed = resendEmail.trim()
@@ -246,6 +224,7 @@ export default function AuthCallback() {
         options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
       })
       if (error) throw error
+      resendCd.trigger()
       setResendMsg(`We sent a new verification link to ${trimmed}. Please check your inbox (and Spam folder).`)
     } catch (err) {
       setResendErr(errMsg(err))
@@ -265,8 +244,8 @@ export default function AuthCallback() {
           <p className="text-muted small mb-4">{finalError}</p>
 
           <div className="d-flex justify-content-center gap-2 mb-4">
-            <Link to="/login" className="btn btn-ink">Go to login</Link>
-            <Link to="/" className="btn btn-line">Home</Link>
+            <Link to="/login" className="btn btn-ink" onClick={() => clearInitialAuthParams()}>Go to login</Link>
+            <Link to="/" className="btn btn-line" onClick={() => clearInitialAuthParams()}>Home</Link>
           </div>
 
           <hr className="my-3" />
@@ -282,8 +261,8 @@ export default function AuthCallback() {
                 onChange={(e) => setResendEmail(e.target.value)}
                 required
               />
-              <button type="submit" className="btn btn-line" disabled={resending}>
-                {resending ? 'Sending…' : 'Resend link'}
+              <button type="submit" className="btn btn-line" disabled={resending || resendCd.active}>
+                {resending ? 'Sending…' : resendCd.active ? `Wait ${resendCd.label}` : 'Resend link'}
               </button>
             </div>
             {resendMsg && <div className="alert alert-success py-2 px-3 small mt-2 mb-0">{resendMsg}</div>}

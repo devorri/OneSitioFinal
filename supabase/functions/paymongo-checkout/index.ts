@@ -25,7 +25,7 @@ const QR_MIN_REMAINING_MS = 2 * 60 * 1000
 
 // Where PayMongo may send the resident back to. Prevents open redirects.
 function allowedOrigin(origin: string | null) {
-  const list = (Deno.env.get('SITE_URLS') ?? 'http://localhost:5173')
+  const list = (Deno.env.get('SITE_URLS') ?? 'https://onesitio.netlify.app,http://localhost:5173')
     .split(',')
     .map((s) => s.trim().replace(/\/$/, ''))
     .filter(Boolean)
@@ -191,7 +191,7 @@ Deno.serve(async (req) => {
                 quantity: 1,
               },
             ],
-            payment_method_types: ['gcash', 'paymaya', 'card'],
+            payment_method_types: ['qrph', 'gcash', 'paymaya', 'card'],
             description: `Barangay Talampas document fee • ${r.reference_code}`,
             reference_number: r.reference_code,
             metadata: { request_id: r.id, reference_code: r.reference_code },

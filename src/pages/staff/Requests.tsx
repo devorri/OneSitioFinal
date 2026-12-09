@@ -5,8 +5,10 @@ import { usePageTitle } from '../../usePageTitle'
 import { useClock } from '../../lib/clock'
 import { errMsg, fmtDate, fmtDateTime, formatAddress, methodLabel, peso, relativeTime, requestSlaInfo, requestStatusMeta } from '../../lib/format'
 import { sendEmailNotification } from '../../lib/emailjs'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { DocumentRequest, Payment, RequestEvent, RequestStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, PaymentPill, Pill, RequestStatusPill } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 import RequestStepper from '../../components/RequestStepper'
 
 const FILTERS = {
@@ -46,6 +48,8 @@ export default function Requests() {
     }
   }, [reload])
 
+  useRealtimeTables(['document_requests', 'payments', 'request_events'], () => setReload((n) => n + 1))
+
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase()
     return (rows ?? []).filter(
@@ -64,6 +68,8 @@ export default function Requests() {
     else next.set(k, v)
     setParams(next, { replace: true })
   }
+
+  const pager = usePagination(shown, 10)
 
   if (rows === null) return <PageLoader />
 
@@ -95,7 +101,7 @@ export default function Requests() {
             <table className="data-table">
               <thead><tr><th>Reference</th><th>Document</th><th>Resident / for</th><th>Filed</th><th>Payment</th><th className="text-end">Status</th></tr></thead>
               <tbody>
-                {shown.map((r) => {
+                {pager.slice.map((r) => {
                   const sla = requestSlaInfo(r, now)
                   return (
                     <tr key={r.id} className="clickable" onClick={() => setParam('open', r.id)}>
@@ -121,6 +127,7 @@ export default function Requests() {
                 })}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>
@@ -177,12 +184,12 @@ function RequestModal({ id, onClose, onChanged }: { id: string; onClose: () => v
     if (req?.profiles?.email) {
       const docName = req.document_types?.name ?? 'Barangay document'
       const recipientName = `${req.profiles.first_name} ${req.profiles.last_name}`.trim() || req.profiles.email
-      const noteSuffix = note.trim() ? ` Staff note: ${note.trim()}` : ''
+      const noteSuffix = note.trim() ? ` Admin note: ${note.trim()}` : ''
       const copy: Partial<Record<RequestStatus, { subject: string; title: string; message: string }>> = {
         under_review: {
           subject: `[OneSitio] ${req.reference_code} is Under Review`,
           title: `${docName} is now under review`,
-          message: `Barangay staff started reviewing your ${docName} request for ${req.beneficiary_name}.${noteSuffix}`,
+          message: `Barangay admin started reviewing your ${docName} request for ${req.beneficiary_name}.${noteSuffix}`,
         },
         approved: {
           subject: `[OneSitio] ${req.reference_code} Approved${req.payment_status === 'unpaid' && Number(req.fee) > 0 ? ' — Payment Needed' : ''}`,

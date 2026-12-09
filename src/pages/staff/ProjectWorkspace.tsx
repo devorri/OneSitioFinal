@@ -6,8 +6,9 @@ import { errMsg } from '../../lib/format'
 import { missingRequirements } from '../../lib/projectChecklist'
 import { useProjectBundle } from '../../lib/useProject'
 import ProjectFilesPanel from '../../components/ProjectFilesPanel'
+import ProjectPhotoGallery from '../../components/ProjectPhotoGallery'
 import { ProjectSiteMap } from '../../components/ProjectMap'
-import { ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
+import { ProjectMilestonesCard, ProjectSummary, VerificationHistory } from '../../components/ProjectSummary'
 import ReportsList from '../../components/ReportsList'
 import { EmptyState, PageLoader } from '../../components/ui'
 import { ProjectModal } from './Projects'
@@ -18,9 +19,9 @@ export default function ProjectWorkspace() {
   const [editing, setEditing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  usePageTitle(`${data?.project?.title ?? 'Project'} • Staff • OneSitio`)
+  usePageTitle(`${data?.project?.title ?? 'Project'} • Admin • OneSitio`)
 
-  if (notFound) return <EmptyState icon="bi-cone-striped" title="Project not found" action={<Link to="/staff/projects" className="btn btn-ink">Back</Link>} />
+  if (notFound) return <EmptyState icon="bi-cone-striped" title="Project not found" action={<Link to="/admin/projects" className="btn btn-ink">Back</Link>} />
   if (!data?.project) return <PageLoader />
 
   const p = data.project
@@ -41,7 +42,7 @@ export default function ProjectWorkspace() {
     <>
       <div className="page-head">
         <div>
-          <Link to="/staff/projects" className="small text-muted"><i className="bi bi-arrow-left"></i> Projects</Link>
+          <Link to="/admin/projects" className="small text-muted"><i className="bi bi-arrow-left"></i> Projects</Link>
           <h1 className="mt-1">{p.title}</h1>
           <p className="page-sub">Upload every required PDF and geotagged photo, then send it to DPWH.</p>
         </div>
@@ -78,12 +79,14 @@ export default function ProjectWorkspace() {
 
       <div className="row g-4">
         <div className="col-xl-8 d-flex flex-column gap-4">
+          <ProjectPhotoGallery project={p} files={data.files} canUpload onChanged={reload} />
           <ProjectSiteMap project={p} files={data.files} />
           <ProjectFilesPanel project={p} files={data.files} mode="edit" onChanged={reload} />
           <ReportsList scope="staff" projectId={p.id} />
         </div>
         <div className="col-xl-4 d-flex flex-column gap-4">
           <ProjectSummary project={p} reports={data.reports} />
+          <ProjectMilestonesCard files={data.files} />
           <VerificationHistory rows={data.verifications} />
         </div>
       </div>

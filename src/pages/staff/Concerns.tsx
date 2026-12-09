@@ -7,12 +7,14 @@ import { concernCategoryMeta, concernPriorityMeta, concernStatusMeta } from '../
 import { sendEmailNotification } from '../../lib/emailjs'
 import { PUROKS, errMsg, fmtDateTime, fullName, relativeTime } from '../../lib/format'
 import { mapsLink } from '../../lib/projectChecklist'
+import { useRealtimeTables } from '../../lib/realtime'
 import type { CommunityConcern, ConcernStatus } from '../../lib/types'
 import { EmptyState, Modal, PageLoader, Pill } from '../../components/ui'
+import { Pagination, usePagination } from '../../components/Pagination'
 import { SinglePinMap } from '../../components/ProjectMap'
 
 export default function StaffConcerns() {
-  usePageTitle('Community concerns • Staff • OneSitio')
+  usePageTitle('Community concerns • Admin • OneSitio')
   const { now } = useClock()
   const [rows, setRows] = useState<CommunityConcern[] | null>(null)
   const [dbError, setDbError] = useState('')
@@ -43,6 +45,8 @@ export default function StaffConcerns() {
     }
   }, [reload])
 
+  useRealtimeTables(['community_concerns'], () => setReload((n) => n + 1))
+
   const shown = useMemo(() => {
     const term = q.trim().toLowerCase()
     return (rows ?? []).filter((c) => {
@@ -54,6 +58,8 @@ export default function StaffConcerns() {
       return `${c.ticket_code} ${c.title} ${c.description} ${c.purok ?? ''} ${c.location_detail ?? ''} ${reporter}`.toLowerCase().includes(term)
     })
   }, [rows, filter, purok, q])
+
+  const pager = usePagination(shown, 10)
 
   if (rows === null) return <PageLoader />
 
@@ -100,7 +106,7 @@ export default function StaffConcerns() {
             <table className="data-table">
               <thead><tr><th>Ticket</th><th>Concern</th><th>Resident &amp; location</th><th>Filed</th><th className="text-end">Status</th></tr></thead>
               <tbody>
-                {shown.map((c) => {
+                {pager.slice.map((c) => {
                   const cat = concernCategoryMeta[c.category] ?? concernCategoryMeta.other
                   const st = concernStatusMeta[c.status] ?? concernStatusMeta.open
                   const pr = concernPriorityMeta[c.priority] ?? concernPriorityMeta.normal
@@ -125,6 +131,7 @@ export default function StaffConcerns() {
                 })}
               </tbody>
             </table>
+            <Pagination page={pager.page} totalPages={pager.totalPages} total={pager.total} onChange={pager.setPage} />
           </div>
         )}
       </div>
@@ -193,7 +200,7 @@ function HandleConcernModal({ concern, onClose, onSaved }: { concern: CommunityC
       title={`${concern.ticket_code} · ${concern.title}`}
       footer={
         <>
-          <Link to={`/staff/residents/${concern.reporter_id}`} className="btn btn-line me-auto" onClick={onClose}>
+          <Link to={`/admin/residents/${concern.reporter_id}`} className="btn btn-line me-auto" onClick={onClose}>
             Resident record
           </Link>
           <button type="button" className="btn btn-line" onClick={onClose}>Close</button>

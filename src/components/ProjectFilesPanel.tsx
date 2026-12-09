@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { errMsg, fmtDateTime } from '../lib/format'
 import {
   DOCUMENTS,
+  MILESTONE_PHASES,
   PHOTOS,
   distanceM,
   fmtBytes,
@@ -53,24 +54,30 @@ export default function ProjectFilesPanel({ project, files, mode, onChanged, che
         </div>
       </div>
 
-      {phases.map((ph) => (
-        <div key={ph} className="req-phase">
-          <div className="req-phase-label">{phaseLabel[ph]}</div>
-          {list.filter((r) => r.phase === ph).map((r) => (
-            <RequirementRow
-              key={r.kind}
-              req={r}
-              project={project}
-              files={files.filter((f) => f.kind === r.kind)}
-              mode={mode}
-              canDelete={canDelete}
-              onChanged={onChanged}
-              checked={checks?.[r.kind]}
-              onCheck={onCheck}
-            />
-          ))}
-        </div>
-      ))}
+      {phases.map((ph) => {
+        const meta = MILESTONE_PHASES.find((m) => m.phase === ph)
+        return (
+          <div key={ph} className="req-phase">
+            <div className="req-phase-label">
+              {phaseLabel[ph]}
+              {meta && <span className="text-muted fw-normal"> · {meta.weight}% milestone weight</span>}
+            </div>
+            {list.filter((r) => r.phase === ph).map((r) => (
+              <RequirementRow
+                key={r.kind}
+                req={r}
+                project={project}
+                files={files.filter((f) => f.kind === r.kind)}
+                mode={mode}
+                canDelete={canDelete}
+                onChanged={onChanged}
+                checked={checks?.[r.kind]}
+                onCheck={onCheck}
+              />
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -108,6 +115,15 @@ function RequirementRow({
           <div className="d-flex flex-wrap align-items-center gap-2">
             <span className="fw-medium">{req.label}</span>
             {required ? <span className="req-tag">Required</span> : <span className="req-tag req-tag-opt">Optional</span>}
+            {req.weight > 0 && (
+              <span
+                className={`req-tag ${done ? '' : 'req-tag-opt'}`}
+                style={done ? { background: '#ecfdf5', color: '#047857', borderColor: '#a7f3d0' } : undefined}
+                title={`Uploading this ${req.category === 'photo' ? 'geotagged photo' : 'document'} adds ${req.weight}% to project progress`}
+              >
+                {done ? `✓ +${req.weight}%` : `+${req.weight}%`}
+              </span>
+            )}
           </div>
           <button type="button" className="linkish small" onClick={() => setOpen((x) => !x)}>
             {open ? 'Hide' : 'What must be in it'} <i className={`bi bi-chevron-${open ? 'up' : 'down'}`}></i>

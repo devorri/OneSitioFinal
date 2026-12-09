@@ -1,4 +1,4 @@
-// "Recent logins" on the login page (like Facebook). Stored only in this browser.
+// "Recent logins" on the login page. Stored only in this browser.
 export interface RecentAccount {
   email: string
   name: string

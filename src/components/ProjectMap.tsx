@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fmtDateTime, peso } from '../lib/format'
 import { TALAMPAS_CENTER, escHtml, loadLeaflet, makePinIcon, type LeafletMap } from '../lib/leaflet'
 import { distanceM, kindLabel, mapsLink, projectVerificationMeta } from '../lib/projectChecklist'
@@ -25,10 +25,35 @@ export function ProjectSiteMap({
   const elRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
 
-  const geoPhotos = files.filter((f) => f.category === 'photo' && f.latitude != null && f.longitude != null)
-  const geoReports = reports.filter((r) => r.latitude != null && r.longitude != null)
+  const geoPhotos = useMemo(
+    () => files.filter((f) => f.category === 'photo' && f.latitude != null && f.longitude != null),
+    [files],
+  )
+  const geoReports = useMemo(
+    () => reports.filter((r) => r.latitude != null && r.longitude != null),
+    [reports],
+  )
   const hasSite = project.latitude != null && project.longitude != null
   const hasAny = hasSite || geoPhotos.length > 0 || geoReports.length > 0
+
+  // Stable primitive signature so parent re-renders (e.g. live clock ticks or ticking checkboxes)
+  // never tear down and rebuild the Leaflet map.
+  const dataKey = useMemo(
+    () =>
+      JSON.stringify({
+        site: hasSite
+          ? [project.id, project.latitude, project.longitude, project.title, project.location, project.budget, project.progress]
+          : null,
+        photos: geoPhotos.map((f) => [f.id, f.latitude, f.longitude, f.title, f.caption, f.taken_at, f.created_at, f.file_url]),
+        reports: geoReports.map((r) => [r.id, r.latitude, r.longitude, r.status, r.reason, r.details]),
+      }),
+    [hasSite, project.id, project.latitude, project.longitude, project.title, project.location, project.budget, project.progress, geoPhotos, geoReports],
+  )
+
+  const latestRef = useRef({ project, hasSite, geoPhotos, geoReports })
+  useEffect(() => {
+    latestRef.current = { project, hasSite, geoPhotos, geoReports }
+  })
 
   useEffect(() => {
     if (!hasAny || !elRef.current) return
@@ -38,6 +63,7 @@ export function ProjectSiteMap({
     loadLeaflet()
       .then((L) => {
         if (cancelled || !elRef.current) return
+        const { project: p, hasSite: siteOk, geoPhotos: photos, geoReports: rpts } = latestRef.current
         map = L.map(elRef.current, { scrollWheelZoom: false })
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           attribution: '&copy; OpenStreetMap contributors',
@@ -46,8 +72,8 @@ export function ProjectSiteMap({
 
         const points: [number, number][] = []
 
-        if (hasSite && project.latitude != null && project.longitude != null) {
-          const sitePt: [number, number] = [project.latitude, project.longitude]
+        if (siteOk && p.latitude != null && p.longitude != null) {
+          const sitePt: [number, number] = [p.latitude, p.longitude]
           points.push(sitePt)
 
           // 300 m verification ring
@@ -64,21 +90,21 @@ export function ProjectSiteMap({
             .addTo(map)
             .bindPopup(
               `<div class="os-map-popup">
-                <div class="fw-semibold">${escHtml(project.title)}</div>
-                <div class="small text-muted">${escHtml(project.location || 'Project site')}</div>
-                <div class="small mt-1">Budget: <b>${escHtml(peso(project.budget))}</b> · ${project.progress}%</div>
-                <a class="small d-inline-block mt-1" href="${mapsLink(project.latitude, project.longitude)}" target="_blank" rel="noreferrer">Open in Google Maps</a>
+                <div class="fw-semibold">${escHtml(p.title)}</div>
+                <div class="small text-muted">${escHtml(p.location || 'Project site')}</div>
+                <div class="small mt-1">Budget: <b>${escHtml(peso(p.budget))}</b> · ${p.progress}%</div>
+                <a class="small d-inline-block mt-1" href="${mapsLink(p.latitude, p.longitude)}" target="_blank" rel="noreferrer">Open in Google Maps</a>
               </div>`,
             )
         }
 
-        for (const f of geoPhotos) {
+        for (const f of photos) {
           if (f.latitude == null || f.longitude == null) continue
           const pt: [number, number] = [f.latitude, f.longitude]
           points.push(pt)
           const away =
-            hasSite && project.latitude != null && project.longitude != null
-              ? Math.round(distanceM(f.latitude, f.longitude, project.latitude, project.longitude))
+            siteOk && p.latitude != null && p.longitude != null
+              ? Math.round(distanceM(f.latitude, f.longitude, p.latitude, p.longitude))
               : null
           const far = away != null && away > 300
           const color = far ? '#b91c1c' : '#15803d'
@@ -99,7 +125,7 @@ export function ProjectSiteMap({
             )
         }
 
-        for (const r of geoReports) {
+        for (const r of rpts) {
           if (r.latitude == null || r.longitude == null) continue
           const pt: [number, number] = [r.latitude, r.longitude]
           points.push(pt)
@@ -130,7 +156,7 @@ export function ProjectSiteMap({
       cancelled = true
       map?.remove()
     }
-  }, [hasAny, hasSite, project.latitude, project.longitude, project.title, project.location, project.budget, project.progress, geoPhotos, geoReports])
+  }, [hasAny, dataKey])
 
   if (!hasAny) {
     return (
@@ -189,15 +215,31 @@ export function ProjectsOverviewMap({
   height = 340,
 }: {
   projects: Project[]
-  linkBase?: '/projects' | '/staff/projects' | '/dpwh/projects'
+  linkBase?: '/projects' | '/admin/projects' | '/dpwh/projects'
   height?: number
 }) {
   const elRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
-  const mapped = projects.filter((p) => p.latitude != null && p.longitude != null)
+  const mapped = useMemo(
+    () => projects.filter((p) => p.latitude != null && p.longitude != null),
+    [projects],
+  )
+
+  const dataKey = useMemo(
+    () =>
+      JSON.stringify(
+        mapped.map((p) => [p.id, p.latitude, p.longitude, p.title, p.location, p.budget, p.progress, p.verification_status]),
+      ),
+    [mapped],
+  )
+
+  const mappedRef = useRef(mapped)
+  useEffect(() => {
+    mappedRef.current = mapped
+  })
 
   useEffect(() => {
-    if (!mapped.length || !elRef.current) return
+    if (!mappedRef.current.length || !elRef.current) return
     let map: LeafletMap | null = null
     let cancelled = false
 
@@ -212,6 +254,7 @@ export function ProjectsOverviewMap({
     loadLeaflet()
       .then((L) => {
         if (cancelled || !elRef.current) return
+        const items = mappedRef.current
         map = L.map(elRef.current, { scrollWheelZoom: false })
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           attribution: '&copy; OpenStreetMap contributors',
@@ -219,7 +262,7 @@ export function ProjectsOverviewMap({
         }).addTo(map)
 
         const points: [number, number][] = []
-        for (const p of mapped) {
+        for (const p of items) {
           if (p.latitude == null || p.longitude == null) continue
           const pt: [number, number] = [p.latitude, p.longitude]
           points.push(pt)
@@ -247,7 +290,7 @@ export function ProjectsOverviewMap({
       cancelled = true
       map?.remove()
     }
-  }, [mapped, linkBase])
+  }, [dataKey, linkBase])
 
   if (!mapped.length) return null
 

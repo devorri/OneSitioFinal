@@ -45,7 +45,7 @@ const PRIVACY: Doc = {
         <li><b>Selfie:</b> a photo of your face, used to match you with your ID.</li>
         <li><b>Household:</b> if you are a head of household, the names and details of members you add.</li>
         <li><b>Transactions:</b> your document requests, their status, payments, and pickup records.</li>
-        <li><b>Account data:</b> login records and, if you sign up with Google or Facebook, the name and email those services share.</li>
+        <li><b>Account data:</b> login records and, if you sign up with Google, the name and email Google shares.</li>
       </ul>
 
       <h3>3. Why we collect it</h3>
@@ -66,7 +66,7 @@ const PRIVACY: Doc = {
 
       <h3>5. Who can see your data</h3>
       <ul>
-        <li>Authorized barangay staff (such as the Barangay Secretary, Treasurer, and Punong Barangay) who need it to verify you or process your request.</li>
+        <li>Authorized barangay officials (the Punong Barangay and Barangay Secretary) who need it to verify you or process your request.</li>
         <li>Payment providers (such as GCash, Maya, or card processors), only for the details needed to complete a payment.</li>
         <li>Our hosting and database provider, which stores the data on our behalf under security safeguards.</li>
         <li>Government agencies or courts, only when required by law.</li>
@@ -74,8 +74,8 @@ const PRIVACY: Doc = {
 
       <h3>6. How we protect it</h3>
       <p>
-        Your ID photo and selfie are stored in a private storage area that only you and authorized staff can open. Access to records is
-        controlled by role-based security rules, connections are encrypted, and staff actions on requests are logged. No system is
+        Your ID photo and selfie are stored in a private storage area that only you and authorized barangay officials can open. Access to records is
+        controlled by role-based security rules, connections are encrypted, and admin actions on requests are logged. No system is
         completely secure, so we will notify you and the NPC of any personal data breach as required by law.
       </p>
       <p>
@@ -146,8 +146,8 @@ const TERMS: Doc = {
 
       <h3>3. Account verification</h3>
       <p>
-        New accounts are reviewed by the Barangay Secretary. Automatic reading of your ID (OCR) only helps fill in the form; the final decision
-        is made by barangay staff. You can only request documents after your account is verified. The barangay may ask for additional proof
+        New accounts are reviewed by the Barangay Secretary / Punong Barangay. Automatic reading of your ID (OCR) only helps fill in the form; the final decision
+        is made by the Barangay Admin. You can only request documents after your account is verified. The barangay may ask for additional proof
         of residency.
       </p>
 
